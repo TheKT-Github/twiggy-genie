@@ -1,1 +1,1 @@
-"""Shared configuration and utilities will live here in later steps."""
+"""Shared configuration and database connection helpers."""
