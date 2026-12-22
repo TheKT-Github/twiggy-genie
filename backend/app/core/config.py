@@ -57,3 +57,49 @@ def get_jwt_expire_minutes() -> int:
     if minutes <= 0:
         raise RuntimeError("JWT_EXPIRE_MINUTES must be a positive integer.")
     return minutes
+
+
+def get_order_confirmation_ttl_seconds() -> int:
+    """Lifetime in seconds for a pending order confirmation (default 600)."""
+    raw = os.getenv("ORDER_CONFIRMATION_TTL_SECONDS", "600").strip()
+    try:
+        seconds = int(raw)
+    except ValueError as error:
+        raise RuntimeError("ORDER_CONFIRMATION_TTL_SECONDS must be a positive integer.") from error
+    if seconds <= 0:
+        raise RuntimeError("ORDER_CONFIRMATION_TTL_SECONDS must be a positive integer.")
+    return seconds
+
+
+def get_high_value_threshold() -> int:
+    """Order total in rupees above which explicit high-value confirmation is required."""
+    raw = os.getenv("ORDER_HIGH_VALUE_THRESHOLD", "2000").strip()
+    try:
+        threshold = int(raw)
+    except ValueError as error:
+        raise RuntimeError("ORDER_HIGH_VALUE_THRESHOLD must be a positive integer.") from error
+    if threshold <= 0:
+        raise RuntimeError("ORDER_HIGH_VALUE_THRESHOLD must be a positive integer.")
+    return threshold
+
+
+def get_order_simulator_enabled() -> bool:
+    """Whether the managed background order status simulator is enabled."""
+    return os.getenv("ORDER_SIMULATOR_ENABLED", "true").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+
+
+def get_order_simulator_step_seconds() -> float:
+    """Seconds between simulated order status transitions (default 5.0)."""
+    raw = os.getenv("ORDER_SIMULATOR_STEP_SECONDS", "5.0").strip()
+    try:
+        seconds = float(raw)
+    except ValueError as error:
+        raise RuntimeError("ORDER_SIMULATOR_STEP_SECONDS must be a positive number.") from error
+    if seconds <= 0:
+        raise RuntimeError("ORDER_SIMULATOR_STEP_SECONDS must be a positive number.")
+    return seconds

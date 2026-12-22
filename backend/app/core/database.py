@@ -51,7 +51,13 @@ def database_status() -> str:
 
 
 def ensure_app_indexes(database: Database | None = None) -> None:
-    """Create required application indexes for users and carts."""
+    """Create required application indexes for users, carts, confirmations, and orders."""
     db = database if database is not None else get_database()
     db.users.create_index("email", unique=True)
     db.carts.create_index("user_id", unique=True)
+    db.order_confirmations.create_index("confirmation_hash", unique=True)
+    db.order_confirmations.create_index("user_id")
+    db.orders.create_index("order_id", unique=True)
+    db.orders.create_index("confirmation_hash", unique=True)
+    db.orders.create_index("user_id")
+    db.orders.create_index([("status", 1), ("next_transition_at", 1)])
