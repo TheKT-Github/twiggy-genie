@@ -11,20 +11,24 @@ from fastapi.responses import JSONResponse
 from pymongo.errors import PyMongoError
 
 from app.core.database import database_status, ensure_app_indexes
+from app.mcp.server import build_mcp_server, create_mcp_asgi_app
 from app.routes import auth, cart, eval as eval_routes, orders, restaurants, users
 from app.services.order_simulator import order_simulator
+
+mcp_server = build_mcp_server()
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Ensure application MongoDB indexes exist and manage the order simulator."""
+    """Ensure application MongoDB indexes exist and manage simulator + MCP session manager."""
     try:
         ensure_app_indexes()
     except (PyMongoError, RuntimeError, OSError):
         pass
     order_simulator.start()
     try:
-        yield
+        async with mcp_server.session_manager.run():
+            yield
     finally:
         await order_simulator.stop()
 
@@ -32,8 +36,8 @@ async def lifespan(_app: FastAPI):
 # FastAPI() is the application object. Uvicorn loads this as app.main:app
 app = FastAPI(
     title="Twiggy Genie API",
-    description="Commerce API for Twiggy Genie (Auth, Profiles, Restaurants, Menus, Cart, Orders).",
-    version="0.2.0",
+    description="Commerce API and remote MCP server for Twiggy Genie.",
+    version="0.3.0",
     lifespan=lifespan,
 )
 
@@ -70,3 +74,8 @@ def health():
     }
     status_code = 200 if api_and_database_ok else 503
     return JSONResponse(status_code=status_code, content=body)
+
+
+# Mount the authenticated Streamable HTTP MCP endpoint (/mcp) after REST routes.
+_, _mcp_asgi_app = create_mcp_asgi_app(app, server=mcp_server)
+app.mount("/", _mcp_asgi_app)

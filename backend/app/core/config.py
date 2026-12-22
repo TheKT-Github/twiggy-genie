@@ -103,3 +103,34 @@ def get_order_simulator_step_seconds() -> float:
     if seconds <= 0:
         raise RuntimeError("ORDER_SIMULATOR_STEP_SECONDS must be a positive number.")
     return seconds
+
+
+def get_mcp_host() -> str:
+    """Host interface for standalone MCP server (default 127.0.0.1)."""
+    return os.getenv("MCP_HOST", "127.0.0.1").strip() or "127.0.0.1"
+
+
+def get_mcp_port() -> int:
+    """Port for standalone MCP server (default 8001)."""
+    raw = os.getenv("MCP_PORT", "8001").strip()
+    try:
+        port = int(raw)
+    except ValueError as error:
+        raise RuntimeError("MCP_PORT must be a valid integer port.") from error
+    if not (1 <= port <= 65535):
+        raise RuntimeError("MCP_PORT must be between 1 and 65535.")
+    return port
+
+
+def get_mcp_path() -> str:
+    """HTTP path for the Streamable HTTP MCP endpoint (default /mcp)."""
+    path = os.getenv("MCP_PATH", "/mcp").strip() or "/mcp"
+    return path if path.startswith("/") else f"/{path}"
+
+
+def get_mcp_allowed_hosts() -> list[str]:
+    """Allowed Host headers for MCP DNS rebinding protection."""
+    raw = os.getenv("MCP_ALLOWED_HOSTS", "").strip()
+    if raw:
+        return [item.strip() for item in raw.split(",") if item.strip()]
+    return ["127.0.0.1:*", "localhost:*", "testserver", "testserver:*"]
