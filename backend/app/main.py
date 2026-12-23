@@ -12,7 +12,7 @@ from pymongo.errors import PyMongoError
 
 from app.core.database import database_status, ensure_app_indexes
 from app.mcp.server import build_mcp_server, create_mcp_asgi_app
-from app.routes import auth, cart, eval as eval_routes, orders, restaurants, users
+from app.routes import agent, auth, cart, eval as eval_routes, orders, restaurants, users
 from app.services.order_simulator import order_simulator
 
 mcp_server = build_mcp_server()
@@ -46,6 +46,7 @@ app.include_router(users.router)
 app.include_router(restaurants.router)
 app.include_router(cart.router)
 app.include_router(orders.router)
+app.include_router(agent.router)
 app.include_router(eval_routes.router)
 
 

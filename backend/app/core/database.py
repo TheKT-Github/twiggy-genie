@@ -61,3 +61,5 @@ def ensure_app_indexes(database: Database | None = None) -> None:
     db.orders.create_index("confirmation_hash", unique=True)
     db.orders.create_index("user_id")
     db.orders.create_index([("status", 1), ("next_transition_at", 1)])
+    db.conversations.create_index("conversation_id", unique=True)
+    db.conversations.create_index([("user_id", 1), ("updated_at", -1)])

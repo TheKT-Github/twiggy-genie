@@ -134,3 +134,31 @@ def get_mcp_allowed_hosts() -> list[str]:
     if raw:
         return [item.strip() for item in raw.split(",") if item.strip()]
     return ["127.0.0.1:*", "localhost:*", "testserver", "testserver:*"]
+
+
+def get_gemini_api_key() -> str:
+    """Google Gemini API key from environment configuration."""
+    return require_env("GEMINI_API_KEY")
+
+
+def get_gemini_model() -> str:
+    """Gemini model name (default gemini-2.5-flash)."""
+    return os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+
+
+def get_gemini_timeout_seconds() -> float:
+    """Timeout in seconds for Gemini API requests (default 30.0)."""
+    raw = os.getenv("GEMINI_TIMEOUT_SECONDS", "30.0").strip()
+    try:
+        seconds = float(raw)
+    except ValueError as error:
+        raise RuntimeError("GEMINI_TIMEOUT_SECONDS must be a positive number.") from error
+    if seconds <= 0:
+        raise RuntimeError("GEMINI_TIMEOUT_SECONDS must be a positive number.")
+    return seconds
+
+
+def get_mcp_server_url() -> str:
+    """Streamable HTTP URL for the Twiggy MCP server."""
+    default_url = f"http://{get_mcp_host()}:{get_mcp_port()}{get_mcp_path()}"
+    return os.getenv("MCP_SERVER_URL", default_url).strip() or default_url

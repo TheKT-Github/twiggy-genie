@@ -15,6 +15,11 @@ AI-powered food discovery, cart management, and order lifecycle backend built wi
   - Built on `mcp.server.mcpserver.MCPServer` with **Streamable HTTP transport** at `/mcp`.
   - Protected by `MCPBearerAuthMiddleware`, which validates `Authorization: Bearer <token>` on every HTTP request (`initialize`, `tools/list`, `tools/call`) and binds the authenticated user and database to per-request `ContextVar`s.
   - All eight MCP tools delegate directly to the Commerce API services—no duplicated business logic or separate database.
+- **Genie AI Agent (`backend/app/agent/`)**:
+  - Powered by the official **`google-genai`** Python SDK (`GeminiClient`) and connected to `/mcp` over Streamable HTTP (`TwiggyMCPClient`).
+  - Dynamically discovers all 8 MCP tool schemas, normalizes Pydantic JSON Schemas for Gemini `FunctionDeclaration`s, and executes multi-turn tool-calling loops.
+  - Persists user-owned multi-turn conversations and `pending_confirmation` state in MongoDB (`conversations` collection).
+  - Enforces backend guardrails: preview-before-place (never allowing `preview_order` and `place_order` in the same turn), explicit affirmative confirmation, `default_budget` warnings, `> ₹2,000` explicit high-value confirmation, and untrusted-data tagging for restaurant/menu descriptions.
 
 ---
 
@@ -25,6 +30,12 @@ Copy `backend/.env.example` to `backend/.env` and set your local values:
 ```powershell
 Copy-Item backend\.env.example backend\.env
 ```
+
+Optional Gemini & Agent environment variables:
+- `GEMINI_API_KEY` — Google Gemini API key (required for live Gemini calls)
+- `GEMINI_MODEL` (default `gemini-2.5-flash`)
+- `GEMINI_TIMEOUT_SECONDS` (default `30.0`)
+- `MCP_SERVER_URL` (default `http://127.0.0.1:8000/mcp` when unified, or `http://${MCP_HOST}:${MCP_PORT}${MCP_PATH}`)
 
 Optional MCP environment variables:
 - `MCP_HOST` (default `127.0.0.1`)
@@ -111,6 +122,21 @@ asyncio.run(main())
 
 ---
 
+## Genie AI Agent Endpoints & Confirmation Workflow
+
+All agent endpoints require `Authorization: Bearer <token>` and isolate conversations to the authenticated user:
+
+- `POST /api/agent/chat` — Send `{ "message": "...", "conversation_id": "...", "stream": false }`. Set `stream: true` (or `Accept: text/event-stream`) for real-time `asyncio.Queue`-backed SSE events yielded as they occur (`tool_start` before each MCP call, `tool_result` immediately after, `message`, `done`, and `error`).
+- `GET /api/agent/conversations` — List the authenticated user's conversations.
+- `GET /api/agent/conversations/{conversation_id}` — Retrieve full message history, tool events, and active `pending_confirmation` state.
+
+### Multi-Turn Confirmation Workflow
+1. **Discovery & Cart:** Genie calls `search_restaurants`, `get_menu`, `add_to_cart`, and `view_cart` via MCP. Dietary, allergen, closed-restaurant, and single-restaurant rules are enforced by the backend.
+2. **Preview:** Genie calls `preview_order` and presents restaurant name, items, quantities, subtotal, delivery fee, total, and ETA estimate (plus warnings if total exceeds `default_budget` or ₹2,000). `place_order` is blocked in the same turn.
+3. **Explicit Confirmation:** Only after the user replies with an explicit affirmative confirmation in a subsequent turn does the backend allow `place_order` (injecting `confirm_high_value=true` when `total > 2000` and clearing `pending_confirmation`).
+
+---
+
 ## Running Tests
 
 All tests run against the isolated `twiggy_genie_test` database and never modify `twiggy_genie`.
@@ -119,3 +145,5 @@ From `backend/`:
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
+
+Latest verified test run: **24 tests passed** (`CommercePhase1Tests`: 7, `OrdersPhase2Tests`: 8, `MCPServerTests`: 4, `GenieAgentTests`: 5).
