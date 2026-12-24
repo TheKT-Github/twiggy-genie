@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   cleanRestaurantDescription,
   extractSafePreviewDisplay,
+  formatOrderTimestamp,
   getOrderTimelineState,
   isOrderCancellable,
   shouldRefreshCartForTool,
@@ -80,4 +81,24 @@ test("order lifecycle timeline and cancellation eligibility", () => {
   assert.equal(isOrderCancellable("OUT_FOR_DELIVERY"), false);
   assert.equal(isOrderCancellable("DELIVERED"), false);
   assert.equal(isOrderCancellable("CANCELLED"), false);
+});
+
+test("formatOrderTimestamp preserves seconds so sub-minute transitions stay distinct", () => {
+  const t1 = formatOrderTimestamp("2026-12-24T10:15:05Z");
+  const t2 = formatOrderTimestamp("2026-12-24T10:15:15Z");
+  const t3 = formatOrderTimestamp("2026-12-24T10:15:25Z");
+  assert.ok(t1.length > 0);
+  assert.notEqual(t1, t2);
+  assert.notEqual(t2, t3);
+  assert.equal(formatOrderTimestamp(""), "");
+  assert.equal(formatOrderTimestamp("invalid-date"), "");
+
+  const placedOnly = getOrderTimelineState("PLACED", [
+    { status: "PLACED", at: "2026-12-24T10:15:05Z" },
+  ]);
+  assert.equal(placedOnly.steps[0].current, true);
+  assert.equal(placedOnly.steps[0].at, "2026-12-24T10:15:05Z");
+  assert.equal(placedOnly.steps[1].completed, false);
+  assert.equal(placedOnly.steps[1].at, null);
+  assert.equal(placedOnly.steps[4].at, null);
 });

@@ -1,4 +1,5 @@
 import { Clock, Package } from "lucide-react";
+import { formatOrderTimestamp } from "../../utils/foodHelpers";
 import OrderStatusTimeline from "../orders/OrderStatusTimeline";
 
 export default function OrderStatusCard({ result, onViewOrders }) {
@@ -42,7 +43,13 @@ export default function OrderStatusCard({ result, onViewOrders }) {
           {ord.eta_minutes != null && ord.status !== "CANCELLED" && ord.status !== "DELIVERED" && (
             <div className="meta-chip">
               <Clock size={13} aria-hidden="true" />
-              <span>~{ord.eta_minutes} min ETA</span>
+              <span>~{ord.eta_minutes} min ETA (simulated tracking)</span>
+            </div>
+          )}
+          {ord.status === "DELIVERED" && ord.delivered_at && (
+            <div className="meta-chip">
+              <Clock size={13} aria-hidden="true" />
+              <span>Delivered at {formatOrderTimestamp(ord.delivered_at)}</span>
             </div>
           )}
 

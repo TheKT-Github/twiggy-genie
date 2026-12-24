@@ -223,6 +223,84 @@ class OrderStreamTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("PLACED", first)
         await gen_cancel.aclose()
 
+    async def test_phase7e_full_lifecycle_distinct_timestamps_readonly_get_and_multisubscriber(self) -> None:
+        """Verify A-K, N: full sequence, monotonic distinct timestamps, read-only GET, multi-subscriber, and reconnect."""
+        from datetime import datetime, timedelta, timezone
+
+        tok, user_doc, order_id = self._create_user_and_order()
+        headers = {"Authorization": f"Bearer {tok}"}
+
+        # C, D, E: At PLACED, future stages are not fabricated; repeated GETs are strictly read-only
+        initial_doc = self.client.get(f"/api/orders/{order_id}", headers=headers).json()
+        self.assertEqual(initial_doc["status"], "PLACED")
+        self.assertEqual(len(initial_doc["status_history"]), 1)
+        self.assertEqual(initial_doc["status_history"][0]["status"], "PLACED")
+        self.assertIsNone(initial_doc["delivered_at"])
+
+        # Force next_transition_at into the past, then verify repeated GETs still do NOT advance order
+        past_time = datetime.now(timezone.utc) - timedelta(seconds=30)
+        self.db.orders.update_one({"order_id": order_id}, {"$set": {"next_transition_at": past_time}})
+        for _ in range(3):
+            get_again = self.client.get(f"/api/orders/{order_id}", headers=headers).json()
+            self.assertEqual(get_again["status"], "PLACED")
+            self.assertEqual(len(get_again["status_history"]), 1)
+
+        # F, H, J: Two concurrent subscribers watch PLACED -> ACCEPTED -> PREPARING -> OUT_FOR_DELIVERY -> DELIVERED
+        sub1_events: list[tuple[str, dict]] = []
+        sub2_events: list[tuple[str, dict]] = []
+
+        async def _run_sub(target: list[tuple[str, dict]]) -> None:
+            gen = stream_order_status(
+                self.db,
+                user_doc,
+                order_id,
+                poll_interval_seconds=0.02,
+                heartbeat_seconds=5.0,
+            )
+            async for chunk in gen:
+                target.extend(_parse_sse_chunks(chunk))
+
+        t1 = asyncio.create_task(_run_sub(sub1_events))
+        t2 = asyncio.create_task(_run_sub(sub2_events))
+        await asyncio.sleep(0.05)
+
+        base_t = datetime.now(timezone.utc)
+        for step_idx in range(1, 5):
+            sim_t = base_t + timedelta(seconds=step_idx * 10)
+            self.db.orders.update_one(
+                {"order_id": order_id},
+                {"$set": {"next_transition_at": sim_t - timedelta(seconds=1)}},
+            )
+            moved = step_due_orders(self.db, now=sim_t)
+            self.assertEqual(moved, 1)
+            await asyncio.sleep(0.04)
+
+        await asyncio.gather(t1, t2)
+
+        expected_seq = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]
+        self.assertEqual([d["status"] for ev, d in sub1_events if ev == "status"], expected_seq)
+        self.assertEqual([d["status"] for ev, d in sub2_events if ev == "status"], expected_seq)
+        self.assertEqual(sub1_events[-1][0], "done")
+        self.assertEqual(sub2_events[-1][0], "done")
+
+        # B: Stored MongoDB status_history has exactly 5 entries with strictly increasing timestamps
+        final_order = self.client.get(f"/api/orders/{order_id}", headers=headers).json()
+        self.assertEqual(final_order["status"], "DELIVERED")
+        self.assertEqual([h["status"] for h in final_order["status_history"]], expected_seq)
+        parsed_times = [datetime.fromisoformat(h["at"]) for h in final_order["status_history"]]
+        for i in range(1, len(parsed_times)):
+            self.assertGreater(parsed_times[i], parsed_times[i - 1])
+        self.assertIsNotNone(final_order["delivered_at"])
+
+        # G & K: Reconnecting / connecting mid-stream preserves history without duplicating or mutating
+        reconnect_events: list[tuple[str, dict]] = []
+        async for chunk in stream_order_status(
+            self.db, user_doc, order_id, poll_interval_seconds=0.02, heartbeat_seconds=5.0
+        ):
+            reconnect_events.extend(_parse_sse_chunks(chunk))
+        self.assertEqual([ev for ev, _ in reconnect_events], ["status", "done"])
+        self.assertEqual(len(reconnect_events[0][1]["status_history"]), 5)
+
 
 if __name__ == "__main__":
     unittest.main()

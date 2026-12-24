@@ -171,6 +171,25 @@ export function getOrderTimelineState(status, statusHistory = []) {
 }
 
 /**
+ * Format an ISO timestamp with hours, minutes, and seconds so sub-minute
+ * simulated order transitions remain visibly distinct.
+ */
+export function formatOrderTimestamp(iso) {
+  if (!iso) return "";
+  try {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return "";
+    return date.toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+  } catch {
+    return "";
+  }
+}
+
+/**
  * Extract safe display fields for OrderPreviewCard (never includes confirmation_id).
  */
 export function extractSafePreviewDisplay(preview) {

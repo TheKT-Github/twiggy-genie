@@ -1,17 +1,5 @@
 import { CheckCircle2, Circle, Clock, XCircle } from "lucide-react";
-import { getOrderTimelineState } from "../../utils/foodHelpers";
-
-function formatShortTime(iso) {
-  if (!iso) return "";
-  try {
-    return new Date(iso).toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  } catch {
-    return "";
-  }
-}
+import { formatOrderTimestamp, getOrderTimelineState } from "../../utils/foodHelpers";
 
 export default function OrderStatusTimeline({ status, statusHistory = [] }) {
   const state = getOrderTimelineState(status, statusHistory);
@@ -25,7 +13,7 @@ export default function OrderStatusTimeline({ status, statusHistory = [] }) {
           {state.cancelledAt && (
             <span className="timeline-time">
               {" "}
-              at {formatShortTime(state.cancelledAt)}
+              at {formatOrderTimestamp(state.cancelledAt)}
             </span>
           )}
         </div>
@@ -60,7 +48,7 @@ export default function OrderStatusTimeline({ status, statusHistory = [] }) {
             <div className="timeline-text">
               <span className="timeline-label">{step.label}</span>
               {step.at && (
-                <span className="timeline-time">{formatShortTime(step.at)}</span>
+                <span className="timeline-time">{formatOrderTimestamp(step.at)}</span>
               )}
             </div>
           </li>

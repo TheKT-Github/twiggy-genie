@@ -1,5 +1,5 @@
 import { Clock, MapPin, RefreshCw, XCircle } from "lucide-react";
-import { isOrderCancellable } from "../../utils/foodHelpers";
+import { formatOrderTimestamp, isOrderCancellable } from "../../utils/foodHelpers";
 import OrderStatusTimeline from "./OrderStatusTimeline";
 
 function formatDateTime(iso) {
@@ -70,7 +70,13 @@ export default function OrderDetails({
         {order.eta_minutes != null && order.status !== "CANCELLED" && order.status !== "DELIVERED" && (
           <div className="meta-chip">
             <Clock size={14} aria-hidden="true" />
-            <span>~{order.eta_minutes} min estimated delivery</span>
+            <span>~{order.eta_minutes} min estimated delivery (simulated tracking)</span>
+          </div>
+        )}
+        {order.status === "DELIVERED" && order.delivered_at && (
+          <div className="meta-chip">
+            <Clock size={14} aria-hidden="true" />
+            <span>Delivered at {formatOrderTimestamp(order.delivered_at)}</span>
           </div>
         )}
       </div>
