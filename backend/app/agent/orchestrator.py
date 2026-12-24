@@ -206,6 +206,8 @@ async def _execute_chat_turn(
 
     contents = _build_gemini_contents(conv_doc.get("messages", []), payload.message)
     tool_events: list[ToolEvent] = []
+    failed_tool_calls: dict[tuple[str, str], str] = {}
+    failed_preview_budget: tuple[int, str] | None = None
     preview_called_this_turn = False
     final_reply = ""
     gemini_request_count = 0
@@ -324,6 +326,43 @@ async def _execute_chat_turn(
                         continue
                     args = sanitized_args
 
+                call_key = (fc.name, json.dumps(args, sort_keys=True, default=str))
+                equivalent_budget_error = None
+                if (
+                    fc.name == "preview_order"
+                    and failed_preview_budget is not None
+                    and args.get("max_total") is not None
+                    and int(args["max_total"]) <= failed_preview_budget[0]
+                ):
+                    equivalent_budget_error = failed_preview_budget[1]
+
+                if call_key in failed_tool_calls or equivalent_budget_error is not None:
+                    prior_error = equivalent_budget_error or failed_tool_calls[call_key]
+                    repeat_reason = (
+                        f"Blocked repeated identical call to {fc.name}: {prior_error} "
+                        "Do not retry this exact call; explain the reason to the user, "
+                        "offer a cheaper compatible alternative, or ask if they want to adjust their cart or budget."
+                    )
+                    duration_ms = int((time.perf_counter() - started) * 1000)
+                    event = ToolEvent(
+                        tool_name=fc.name,
+                        arguments=args,
+                        status="blocked",
+                        error=repeat_reason,
+                        duration_ms=duration_ms,
+                    )
+                    tool_events.append(event)
+                    if event_callback is not None:
+                        await event_callback("tool_result", event.model_dump(mode="json"))
+                    response_parts.append(
+                        {
+                            "type": "function_response",
+                            "name": fc.name,
+                            "response": {"error": repeat_reason},
+                        }
+                    )
+                    continue
+
                 try:
                     raw_result = await mcp_client.call_tool(session, fc.name, args)
                     safe_result = sanitize_untrusted_tool_output(fc.name, raw_result)
@@ -334,6 +373,13 @@ async def _execute_chat_turn(
                         pending = _build_pending_from_preview(raw_result, user)
                     elif fc.name in {"add_to_cart", "place_order"}:
                         pending = None
+                        failed_preview_budget = None
+                        # Cart/order state changed; allow fresh preview/place attempts if needed.
+                        failed_tool_calls = {
+                            k: v
+                            for k, v in failed_tool_calls.items()
+                            if k[0] not in {"preview_order", "place_order"}
+                        }
 
                     event = ToolEvent(
                         tool_name=fc.name,
@@ -355,6 +401,13 @@ async def _execute_chat_turn(
                 except MCPToolExecutionError as error:
                     duration_ms = int((time.perf_counter() - started) * 1000)
                     error_text = str(error)
+                    failed_tool_calls[call_key] = error_text
+                    if (
+                        fc.name == "preview_order"
+                        and args.get("max_total") is not None
+                        and "exceeds your explicit maximum budget" in error_text
+                    ):
+                        failed_preview_budget = (int(args["max_total"]), error_text)
                     if fc.name == "place_order":
                         pending = None
                     event = ToolEvent(

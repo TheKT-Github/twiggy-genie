@@ -74,9 +74,18 @@ class TwiggyMCPClient:
         raw_text = "".join(text_parts).strip()
 
         if result.is_error:
-            raise MCPToolExecutionError(raw_text or f"Tool '{tool_name}' failed.")
+            err_msg = raw_text
+            if not err_msg and getattr(result, "structured_content", None):
+                err_msg = str(result.structured_content)
+            prefix = f"Error executing tool {tool_name}:"
+            if err_msg.startswith(prefix):
+                err_msg = err_msg[len(prefix) :].strip()
+            raise MCPToolExecutionError(err_msg or f"Tool '{tool_name}' failed.")
 
         if not raw_text:
+            structured = getattr(result, "structured_content", None)
+            if isinstance(structured, dict):
+                return structured
             return {}
         try:
             parsed = json.loads(raw_text)

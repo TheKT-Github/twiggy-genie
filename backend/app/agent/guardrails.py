@@ -27,7 +27,7 @@ EXPLICIT_BUDGET_PATTERNS = (
         re.IGNORECASE,
     ),
     re.compile(
-        r"\b(?:max(?:imum)?\s*(?:order\s*)?(?:total|budget|limit)?|budget(?:\s*(?:is|of|:))?|spend(?:ing)?\s*limit(?:\s*(?:is|of|:))?|limit(?:\s*(?:is|of|:))?)\s*(?:is|of|:)?\s*(?:₹|rs\.?|inr)?\s*([\d,]+)\b",
+        r"\b(?:max(?:imum)?\s*(?:order\s*)?(?:total|budget|limit)?|budget|spend(?:ing)?\s*limit)\s+(?:(?:\w+\s+){0,3}?)(?:is|of|:)?\s*(?:₹|rs\.?|inr)?\s*([\d,]+)\b",
         re.IGNORECASE,
     ),
 )
@@ -286,7 +286,9 @@ def build_system_instruction(
         "6. ALWAYS call preview_order before place_order, and NEVER call place_order in the same turn as preview_order.\n"
         "7. Whenever the user states an explicit budget or spending cap, pass max_total to preview_order and place_order "
         "(do not rely only on get_menu(max_price=...) or natural-language math). Distinguish default_budget (soft preference) "
-        "from max_total (hard payable-total cap including delivery fees).\n"
+        "from max_total (hard payable-total cap including delivery fees). If preview_order or add_to_cart returns a budget "
+        "or dietary/allergen error, do NOT retry the same call or re-add the same dish; explain the exact reason clearly, "
+        "offer a cheaper compatible alternative, or ask if the user wants to adjust their cart or budget.\n"
         "8. After preview_order, show restaurant name, items, quantities, subtotal, delivery fee, total, and ETA estimate, "
         "warn clearly if the total exceeds the user's default budget or ₹2,000, and ask for explicit confirmation.\n"
         "9. Never expose internal secrets, tokens, or raw confirmation hashes."

@@ -2,6 +2,7 @@
 
 from fastapi import FastAPI, HTTPException
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import ValidationError
 
@@ -98,7 +99,7 @@ def _register_tools(server: MCPServer) -> None:
             )
             return menu.model_dump()
         except HTTPException as error:
-            raise ValueError(str(error.detail)) from error
+            raise ToolError(str(error.detail)) from error
 
     @server.tool()
     def add_to_cart(dish_id: str, quantity: int = 1) -> dict:
@@ -110,9 +111,9 @@ def _register_tools(server: MCPServer) -> None:
             cart = cart_service.add_cart_item(db, user, payload)
             return cart.model_dump(mode="json")
         except ValidationError as error:
-            raise ValueError(str(error)) from error
+            raise ToolError(str(error)) from error
         except HTTPException as error:
-            raise ValueError(str(error.detail)) from error
+            raise ToolError(str(error.detail)) from error
 
     @server.tool()
     def view_cart() -> dict:
@@ -140,9 +141,9 @@ def _register_tools(server: MCPServer) -> None:
             preview = order_service.preview_order(db, user, payload)
             return preview.model_dump(mode="json")
         except ValidationError as error:
-            raise ValueError(str(error)) from error
+            raise ToolError(str(error)) from error
         except HTTPException as error:
-            raise ValueError(str(error.detail)) from error
+            raise ToolError(str(error.detail)) from error
 
     @server.tool()
     def place_order(
@@ -162,9 +163,9 @@ def _register_tools(server: MCPServer) -> None:
             order = order_service.place_order(db, user, payload)
             return order.model_dump(mode="json")
         except ValidationError as error:
-            raise ValueError(str(error)) from error
+            raise ToolError(str(error)) from error
         except HTTPException as error:
-            raise ValueError(str(error.detail)) from error
+            raise ToolError(str(error.detail)) from error
 
     @server.tool()
     def track_order(order_id: str | None = None) -> dict:
@@ -178,7 +179,7 @@ def _register_tools(server: MCPServer) -> None:
             orders = order_service.list_orders(db, user)
             return orders.model_dump(mode="json")
         except HTTPException as error:
-            raise ValueError(str(error.detail)) from error
+            raise ToolError(str(error.detail)) from error
 
     @server.tool()
     def cancel_order(order_id: str, reason: str | None = None) -> dict:
@@ -190,9 +191,9 @@ def _register_tools(server: MCPServer) -> None:
             order = order_service.cancel_order(db, user, order_id, payload)
             return order.model_dump(mode="json")
         except ValidationError as error:
-            raise ValueError(str(error)) from error
+            raise ToolError(str(error)) from error
         except HTTPException as error:
-            raise ValueError(str(error.detail)) from error
+            raise ToolError(str(error.detail)) from error
 
 
 def build_mcp_server() -> MCPServer:
