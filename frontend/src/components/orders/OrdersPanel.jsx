@@ -1,26 +1,70 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Package, RefreshCw } from "lucide-react";
+import { streamOrderStatus } from "../../api/orders";
+import { createOrderStreamManager } from "../../utils/orderStreamHelpers";
 import CancelOrderDialog from "./CancelOrderDialog";
 import OrderCard from "./OrderCard";
 import OrderDetails from "./OrderDetails";
+
+const STREAM_LABELS = {
+  live: "Live",
+  connecting: "Connecting...",
+  reconnecting: "Reconnecting...",
+  terminal: "Completed",
+  disconnected: "Offline",
+};
 
 export default function OrdersPanel({
   orders,
   loading,
   refreshingOrderId,
   error,
+  isAuthenticated = true,
   onRefreshOrders,
   onRefreshOrder,
+  onOrderStreamUpdate,
   onCancelOrder,
   onBackToChat,
 }) {
   const [selectedOrderId, setSelectedOrderId] = useState(null);
+  const [streamStatus, setStreamStatus] = useState("disconnected");
   const [cancelTarget, setCancelTarget] = useState(null);
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState("");
+  const streamManagerRef = useRef(null);
+  const onOrderStreamUpdateRef = useRef(onOrderStreamUpdate);
+  onOrderStreamUpdateRef.current = onOrderStreamUpdate;
 
   const activeOrder =
     orders.find((o) => o.order_id === selectedOrderId) || orders[0] || null;
+  const activeOrderId = activeOrder?.order_id || null;
+
+  useEffect(() => {
+    const manager = createOrderStreamManager({
+      streamFn: streamOrderStatus,
+      onOrderUpdate: (updated) => {
+        if (typeof onOrderStreamUpdateRef.current === "function") {
+          onOrderStreamUpdateRef.current(updated);
+        }
+      },
+      onConnectionChange: setStreamStatus,
+    });
+    streamManagerRef.current = manager;
+    return () => {
+      manager.dispose();
+      streamManagerRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const manager = streamManagerRef.current;
+    if (!manager) return;
+    if (!isAuthenticated || !activeOrderId) {
+      manager.stop("disconnected");
+      return;
+    }
+    manager.start(activeOrderId);
+  }, [activeOrderId, isAuthenticated]);
 
   async function handleConfirmCancel(orderId, reason) {
     setCancelling(true);
@@ -48,6 +92,15 @@ export default function OrdersPanel({
             <span>Back to Chat</span>
           </button>
           <h2>Your Orders</h2>
+          {activeOrder && (
+            <span
+              className={`live-stream-badge is-${streamStatus}`}
+              role="status"
+              aria-live="polite"
+            >
+              {STREAM_LABELS[streamStatus] || "Offline"}
+            </span>
+          )}
         </div>
 
         <button

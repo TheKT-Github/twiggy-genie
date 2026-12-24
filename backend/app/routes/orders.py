@@ -1,6 +1,7 @@
 """Order preview, placement, retrieval, and cancellation endpoints."""
 
-from fastapi import APIRouter, Body, Depends, status
+from fastapi import APIRouter, Body, Depends, Query, status
+from fastapi.responses import StreamingResponse
 from pymongo.database import Database
 
 from app.core.database import get_database
@@ -19,6 +20,7 @@ from app.services.order_service import (
     list_orders,
     place_order,
     preview_order,
+    stream_order_status,
 )
 
 router = APIRouter(prefix="/api/orders", tags=["Orders"])
@@ -78,6 +80,37 @@ def get_my_order(
 ) -> OrderResponse:
     """Return an order owned by the authenticated user."""
     return get_order(db, current_user, order_id)
+
+
+@router.get(
+    "/{order_id}/stream",
+    summary="Stream real-time order status updates via Server-Sent Events",
+)
+def stream_my_order(
+    order_id: str,
+    heartbeat_seconds: float = Query(default=15.0, ge=0.05, le=60.0),
+    poll_interval_seconds: float = Query(default=0.5, ge=0.02, le=5.0),
+    current_user: dict = Depends(get_current_user),
+    db: Database = Depends(get_database),
+) -> StreamingResponse:
+    """Stream authenticated SSE updates for an order owned by the current user."""
+    # Validate ownership synchronously before opening the SSE stream so 404/401 return cleanly.
+    get_order(db, current_user, order_id)
+    return StreamingResponse(
+        stream_order_status(
+            db,
+            current_user,
+            order_id,
+            poll_interval_seconds=poll_interval_seconds,
+            heartbeat_seconds=heartbeat_seconds,
+        ),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @router.post(

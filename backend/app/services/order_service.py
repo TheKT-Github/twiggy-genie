@@ -6,9 +6,12 @@ Confirmation ID security:
 - The raw confirmation_id is returned only once in the POST /api/orders/preview response.
 """
 
+import asyncio
 import hashlib
+import json
 import math
 import secrets
+from collections.abc import AsyncGenerator
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, status
@@ -559,3 +562,82 @@ def cancel_order(
             detail=f"Order '{order_id}' cannot be cancelled in status '{existing['status']}'.",
         )
     return _serialize_order(updated)
+
+
+TERMINAL_ORDER_STATUSES = frozenset(
+    {OrderStatus.DELIVERED.value, OrderStatus.CANCELLED.value}
+)
+
+
+async def stream_order_status(
+    db: Database,
+    user: dict,
+    order_id: str,
+    *,
+    poll_interval_seconds: float = 0.5,
+    heartbeat_seconds: float = 15.0,
+    max_events: int | None = None,
+) -> AsyncGenerator[str, None]:
+    """Stream authenticated SSE status updates for a single user-owned order."""
+    initial_order = get_order(db, user, order_id)
+    user_id = str(user["_id"])
+
+    def format_sse(event_name: str, payload: dict) -> str:
+        return f"event: {event_name}\ndata: {json.dumps(payload, default=str)}\n\n"
+
+    last_signature: tuple[str, int] | None = None
+    last_emit_monotonic = asyncio.get_running_loop().time()
+    emitted_count = 0
+
+    def _within_limit() -> bool:
+        return max_events is None or emitted_count < max_events
+
+    try:
+        current = initial_order
+        while _within_limit():
+            sig = (current.status.value, len(current.status_history))
+            now_mono = asyncio.get_running_loop().time()
+
+            if sig != last_signature:
+                last_signature = sig
+                last_emit_monotonic = now_mono
+                emitted_count += 1
+                yield format_sse("status", current.model_dump(mode="json"))
+
+                if current.status.value in TERMINAL_ORDER_STATUSES:
+                    if _within_limit():
+                        emitted_count += 1
+                        yield format_sse(
+                            "done",
+                            {
+                                "order_id": current.order_id,
+                                "status": current.status.value,
+                            },
+                        )
+                    break
+            elif now_mono - last_emit_monotonic >= heartbeat_seconds:
+                last_emit_monotonic = now_mono
+                emitted_count += 1
+                yield format_sse(
+                    "heartbeat",
+                    {
+                        "order_id": current.order_id,
+                        "status": current.status.value,
+                        "ts": datetime.now(timezone.utc).isoformat(),
+                    },
+                )
+
+            if not _within_limit():
+                break
+
+            await asyncio.sleep(poll_interval_seconds)
+            doc = db.orders.find_one({"order_id": order_id, "user_id": user_id})
+            if doc is None:
+                yield format_sse(
+                    "error",
+                    {"order_id": order_id, "detail": f"Order '{order_id}' not found."},
+                )
+                break
+            current = _serialize_order(doc)
+    except asyncio.CancelledError:
+        return

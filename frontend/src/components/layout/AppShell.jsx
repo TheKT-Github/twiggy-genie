@@ -19,6 +19,7 @@ import {
 } from "../../api/commerce";
 import { getConversationById, getConversations } from "../../api/conversations";
 import { cancelOrder, getOrderById, getOrders } from "../../api/orders";
+import { applyOrderStreamUpdate } from "../../utils/orderStreamHelpers";
 import { useAuth } from "../../context/AuthContext";
 import {
   normalizeConversationList,
@@ -126,6 +127,10 @@ export default function AppShell() {
     } finally {
       setRefreshingOrderId(null);
     }
+  }, []);
+
+  const handleOrderStreamUpdate = useCallback((updatedOrder) => {
+    setOrders((prev) => applyOrderStreamUpdate(prev, updatedOrder));
   }, []);
 
   const refreshConversations = useCallback(async () => {
@@ -611,8 +616,10 @@ export default function AppShell() {
           loading={ordersLoading}
           refreshingOrderId={refreshingOrderId}
           error={ordersError}
+          isAuthenticated={Boolean(user?.id)}
           onRefreshOrders={refreshOrders}
           onRefreshOrder={refreshSingleOrder}
+          onOrderStreamUpdate={handleOrderStreamUpdate}
           onCancelOrder={handleCancelOrder}
           onBackToChat={() => setActiveView("chat")}
         />

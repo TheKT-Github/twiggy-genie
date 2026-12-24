@@ -57,16 +57,21 @@ export function parseSseFrame(rawFrame) {
 }
 
 /**
- * Consume a POST-based SSE stream via fetch + ReadableStream + TextDecoder.
+ * Consume a POST- or GET-based SSE stream via fetch + ReadableStream + TextDecoder.
  * Handles CRLF/LF separators, partial frames across chunks, multiple frames per chunk,
  * and AbortController cancellation.
  */
-export async function streamPostSse(path, body, { onEvent, signal, token } = {}) {
+export async function streamSse(
+  path,
+  { method = "POST", body = undefined, onEvent, signal, token } = {}
+) {
   const authToken = token !== undefined ? token : getStoredToken();
   const headers = {
-    "Content-Type": "application/json",
     Accept: "text/event-stream",
   };
+  if (body !== undefined) {
+    headers["Content-Type"] = "application/json";
+  }
   if (authToken) {
     headers.Authorization = `Bearer ${authToken}`;
   }
@@ -74,9 +79,9 @@ export async function streamPostSse(path, body, { onEvent, signal, token } = {})
   let response;
   try {
     response = await fetch(`${getApiBaseUrl()}${path}`, {
-      method: "POST",
+      method,
       headers,
-      body: JSON.stringify(body),
+      body: body !== undefined ? JSON.stringify(body) : undefined,
       signal,
     });
   } catch (networkError) {
@@ -139,4 +144,8 @@ export async function streamPostSse(path, body, { onEvent, signal, token } = {})
   } finally {
     reader.releaseLock();
   }
+}
+
+export function streamPostSse(path, body, options = {}) {
+  return streamSse(path, { method: "POST", body, ...options });
 }
