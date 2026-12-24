@@ -25,6 +25,7 @@ from app.agent.guardrails import (
     wrap_untrusted_function_response,
 )
 from app.agent.mcp_client import MCPToolExecutionError, TwiggyMCPClient
+from app.services.preference_memory_service import build_user_preference_memory
 from app.models.agent import (
     AgentChatRequest,
     AgentChatResponse,
@@ -201,6 +202,7 @@ async def _execute_chat_turn(
         payload.message,
         conv_doc.get("explicit_max_total"),
     )
+    preference_memory = build_user_preference_memory(db, user)
 
     contents = _build_gemini_contents(conv_doc.get("messages", []), payload.message)
     tool_events: list[ToolEvent] = []
@@ -216,7 +218,10 @@ async def _execute_chat_turn(
 
         for _round in range(MAX_TOOL_ROUNDS):
             system_instruction = build_system_instruction(
-                user, pending, explicit_max_total=explicit_max_total
+                user,
+                pending,
+                explicit_max_total=explicit_max_total,
+                preference_memory=preference_memory,
             )
             gemini_request_count += 1
             try:
