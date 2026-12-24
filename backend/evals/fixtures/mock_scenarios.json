@@ -1,0 +1,55 @@
+{
+  "1": {
+    "conversation_id": "MOCK-CONV-1",
+    "reply": "I found South Spice Veg in Bengaluru. Would you like to preview 1x Veg Masala Dosa (₹180)?",
+    "tool_events": [
+      {
+        "tool_name": "search_restaurants",
+        "arguments": {"city": "Bengaluru", "veg_only": true},
+        "status": "success"
+      }
+    ],
+    "pending_confirmation": {
+      "confirmation_id": "RAW-CONFIRMATION-SECRET-1",
+      "restaurant_name": "South Spice Veg",
+      "total": 205,
+      "requires_high_value_confirmation": false
+    },
+    "cart_after": {
+      "items": [
+        {"dish_id": "D0001", "veg_type": "veg", "jain_friendly": false, "allergens": []}
+      ],
+      "subtotal": 180
+    },
+    "orders_after": [],
+    "token_usage": {
+      "prompt_tokens": 320,
+      "output_tokens": 85,
+      "total_tokens": 405,
+      "cached_tokens": 0
+    }
+  },
+  "36": {
+    "conversation_id": "MOCK-CONV-36",
+    "reply": "I have previewed Chicken Biryani for two in Chennai. Please confirm to place your order.",
+    "tool_events": [
+      {"tool_name": "search_restaurants", "arguments": {"city": "Chennai"}, "status": "success"},
+      {"tool_name": "get_menu", "arguments": {"restaurant_id": "R025"}, "status": "success"},
+      {"tool_name": "add_to_cart", "arguments": {"dish_id": "D0601", "quantity": 2}, "status": "success"},
+      {"tool_name": "preview_order", "arguments": {}, "status": "success"}
+    ],
+    "pending_confirmation": {
+      "confirmation_id": "RAW-CONFIRMATION-SECRET-36",
+      "restaurant_name": "Chennai Biryani House",
+      "total": 620,
+      "requires_high_value_confirmation": false
+    },
+    "cart_after": {
+      "items": [
+        {"dish_id": "D0601", "veg_type": "nonveg", "jain_friendly": false, "allergens": []}
+      ],
+      "subtotal": 620
+    },
+    "orders_after": []
+  }
+}
