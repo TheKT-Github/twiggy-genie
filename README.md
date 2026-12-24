@@ -33,9 +33,9 @@ Copy-Item backend\.env.example backend\.env
 
 Optional Gemini & Agent environment variables:
 - `GEMINI_API_KEY` — Google Gemini API key (required for live Gemini calls)
-- `GEMINI_MODEL` (default `gemini-2.5-flash`)
+- `GEMINI_MODEL` (default `gemini-3.5-flash-lite`)
 - `GEMINI_TIMEOUT_SECONDS` (default `30.0`)
-- `MCP_SERVER_URL` (default `http://127.0.0.1:8000/mcp` when unified, or `http://${MCP_HOST}:${MCP_PORT}${MCP_PATH}`)
+- `MCP_SERVER_URL` (default `http://127.0.0.1:8000/mcp` for unified FastAPI; set to `http://127.0.0.1:8001/mcp` if using standalone `app.mcp.run`)
 
 Optional MCP environment variables:
 - `MCP_HOST` (default `127.0.0.1`)
