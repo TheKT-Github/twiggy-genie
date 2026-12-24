@@ -18,8 +18,11 @@ from app.agent.gemini_client import (
 )
 from app.agent.guardrails import (
     build_system_instruction,
+    extract_explicit_budget,
+    sanitize_tool_arguments,
     sanitize_untrusted_tool_output,
     validate_place_order_gate,
+    wrap_untrusted_function_response,
 )
 from app.agent.mcp_client import MCPToolExecutionError, TwiggyMCPClient
 from app.models.agent import (
@@ -70,6 +73,7 @@ def _load_or_create_conversation(
         "title": title,
         "messages": [],
         "pending_confirmation": None,
+        "explicit_max_total": None,
         "created_at": now,
         "updated_at": now,
     }
@@ -136,6 +140,7 @@ def _build_pending_from_preview(
         ),
         exceeds_default_budget=exceeds_budget,
         default_budget=int(budget) if budget is not None else None,
+        max_total=preview_result.get("max_total"),
         cart_snapshot={
             "restaurant_id": preview_result["restaurant_id"],
             "items": [
@@ -192,11 +197,17 @@ async def _execute_chat_turn(
     )
     conversation_id = conv_doc["conversation_id"]
     pending = _parse_pending_confirmation(conv_doc.get("pending_confirmation"))
+    explicit_max_total = extract_explicit_budget(
+        payload.message,
+        conv_doc.get("explicit_max_total"),
+    )
 
     contents = _build_gemini_contents(conv_doc.get("messages", []), payload.message)
     tool_events: list[ToolEvent] = []
     preview_called_this_turn = False
     final_reply = ""
+    gemini_request_count = 0
+    accumulated_usage: dict[str, int] | None = None
 
     mcp_client = TwiggyMCPClient(bearer_token, asgi_app=mcp_asgi_app)
     provider_error: GeminiProviderError | None = None
@@ -204,7 +215,10 @@ async def _execute_chat_turn(
         tool_schemas = await mcp_client.discover_tools(session)
 
         for _round in range(MAX_TOOL_ROUNDS):
-            system_instruction = build_system_instruction(user, pending)
+            system_instruction = build_system_instruction(
+                user, pending, explicit_max_total=explicit_max_total
+            )
+            gemini_request_count += 1
             try:
                 turn = await gemini_client.generate(
                     system_instruction=system_instruction,
@@ -215,29 +229,63 @@ async def _execute_chat_turn(
                 provider_error = error
                 break
 
+            turn_usage = getattr(turn, "usage_metadata", None)
+            if isinstance(turn_usage, dict):
+                if accumulated_usage is None:
+                    accumulated_usage = {
+                        "gemini_request_count": 0,
+                        "prompt_tokens": 0,
+                        "output_tokens": 0,
+                        "total_tokens": 0,
+                        "cached_tokens": 0,
+                        "thinking_tokens": 0,
+                    }
+                for key in (
+                    "prompt_tokens",
+                    "output_tokens",
+                    "total_tokens",
+                    "cached_tokens",
+                    "thinking_tokens",
+                ):
+                    accumulated_usage[key] += int(turn_usage.get(key, 0))
+            if accumulated_usage is not None:
+                accumulated_usage["gemini_request_count"] = gemini_request_count
+
             if not turn.function_calls:
                 final_reply = turn.text or "I'm ready to help with your order."
                 break
 
-            contents.append(
-                {
-                    "role": "model",
-                    "parts": [
-                        {
-                            "type": "function_call",
-                            "name": fc.name,
-                            "args": fc.args,
-                        }
-                        for fc in turn.function_calls
-                    ],
-                }
-            )
+            raw_parts = getattr(turn, "raw_parts", None)
+            if raw_parts:
+                contents.append({"role": "model", "raw_parts": list(raw_parts)})
+            else:
+                contents.append(
+                    {
+                        "role": "model",
+                        "parts": [
+                            {
+                                "type": "function_call",
+                                "name": fc.name,
+                                "args": fc.args,
+                            }
+                            for fc in turn.function_calls
+                        ],
+                    }
+                )
 
             response_parts: list[dict[str, Any]] = []
             for fc in turn.function_calls:
-                args = dict(fc.args)
+                args = sanitize_tool_arguments(dict(fc.args))
                 if event_callback is not None:
                     await event_callback("tool_start", {"tool_name": fc.name, "arguments": args})
+
+                if fc.name == "preview_order" and explicit_max_total is not None:
+                    requested_max = args.get("max_total")
+                    args["max_total"] = (
+                        min(int(requested_max), explicit_max_total)
+                        if requested_max is not None
+                        else explicit_max_total
+                    )
 
                 started = time.perf_counter()
                 if fc.name == "place_order":
@@ -247,6 +295,7 @@ async def _execute_chat_turn(
                         preview_called_this_turn=preview_called_this_turn,
                         requested_args=args,
                         user_default_budget=user.get("default_budget"),
+                        explicit_max_total=explicit_max_total,
                     )
                     if not allowed:
                         duration_ms = int((time.perf_counter() - started) * 1000)
@@ -295,7 +344,7 @@ async def _execute_chat_turn(
                         {
                             "type": "function_response",
                             "name": fc.name,
-                            "response": safe_result,
+                            "response": wrap_untrusted_function_response(fc.name, safe_result),
                         }
                     )
                 except MCPToolExecutionError as error:
@@ -360,6 +409,7 @@ async def _execute_chat_turn(
                 "pending_confirmation": (
                     pending.model_dump(mode="json") if pending is not None else None
                 ),
+                "explicit_max_total": explicit_max_total,
                 "updated_at": now,
             },
         },
@@ -370,6 +420,7 @@ async def _execute_chat_turn(
         reply=final_reply,
         tool_events=tool_events,
         pending_confirmation=pending,
+        token_usage=accumulated_usage,
     )
 
 

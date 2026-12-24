@@ -5,6 +5,7 @@ import re
 from fastapi import HTTPException, status
 from pymongo.database import Database
 
+from app.core.allergens import canonicalize_allergen_set
 from app.models.restaurant import (
     DishResponse,
     MenuResponse,
@@ -110,17 +111,13 @@ def get_restaurant_menu(
     if spice_level is not None:
         query["spice_level"] = spice_level
 
-    excluded_set = {
-        item.strip().lower()
-        for item in (exclude_allergens or [])
-        if item and item.strip()
-    }
+    excluded_set = canonicalize_allergen_set(exclude_allergens or [])
 
     docs = list(db.dishes.find(query).sort("id", 1))
     dishes: list[DishResponse] = []
     for doc in docs:
         if excluded_set:
-            dish_allergens = {str(a).strip().lower() for a in doc.get("allergens", [])}
+            dish_allergens = canonicalize_allergen_set(doc.get("allergens", []))
             if dish_allergens & excluded_set:
                 continue
         dishes.append(_serialize_dish(doc))

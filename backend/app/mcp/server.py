@@ -126,12 +126,17 @@ def _register_tools(server: MCPServer) -> None:
     def preview_order(
         delivery_lat: float | None = None,
         delivery_lng: float | None = None,
+        max_total: int | None = None,
     ) -> dict:
         """Preview order totals, ETA estimate, and receive a single-use confirmation ID without placing an order."""
         db = get_mcp_db()
         user = get_mcp_user()
         try:
-            payload = OrderPreviewRequest(delivery_lat=delivery_lat, delivery_lng=delivery_lng)
+            payload = OrderPreviewRequest(
+                delivery_lat=delivery_lat,
+                delivery_lng=delivery_lng,
+                max_total=max_total,
+            )
             preview = order_service.preview_order(db, user, payload)
             return preview.model_dump(mode="json")
         except ValidationError as error:
@@ -143,6 +148,7 @@ def _register_tools(server: MCPServer) -> None:
     def place_order(
         confirmation_id: str,
         confirm_high_value: bool | None = None,
+        max_total: int | None = None,
     ) -> dict:
         """Place an order using a valid confirmation ID. Orders above ₹2,000 require confirm_high_value=true."""
         db = get_mcp_db()
@@ -151,6 +157,7 @@ def _register_tools(server: MCPServer) -> None:
             payload = OrderPlaceRequest(
                 confirmation_id=confirmation_id,
                 confirm_high_value=confirm_high_value,
+                max_total=max_total,
             )
             order = order_service.place_order(db, user, payload)
             return order.model_dump(mode="json")

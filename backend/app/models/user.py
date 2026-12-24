@@ -6,6 +6,8 @@ from enum import Enum
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.core.allergens import canonicalize_allergen_list
+
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
@@ -19,15 +21,8 @@ class DietType(str, Enum):
 
 
 def normalize_allergen_list(values: list[str]) -> list[str]:
-    """Normalize allergen strings to lowercase, trimmed, deduplicated values."""
-    normalized: list[str] = []
-    seen: set[str] = set()
-    for item in values:
-        cleaned = item.strip().lower()
-        if cleaned and cleaned not in seen:
-            seen.add(cleaned)
-            normalized.append(cleaned)
-    return normalized
+    """Canonicalize allergen strings to lowercase, trimmed, deduplicated values."""
+    return canonicalize_allergen_list(values)
 
 
 class SignupRequest(BaseModel):

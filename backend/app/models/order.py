@@ -20,12 +20,17 @@ class OrderStatus(str, Enum):
 
 
 class OrderPreviewRequest(BaseModel):
-    """Optional delivery coordinates for ETA estimation."""
+    """Optional delivery coordinates and explicit hard budget for order preview."""
 
     model_config = ConfigDict(extra="forbid")
 
     delivery_lat: float | None = Field(default=None, ge=-90.0, le=90.0)
     delivery_lng: float | None = Field(default=None, ge=-180.0, le=180.0)
+    max_total: int | None = Field(
+        default=None,
+        gt=0,
+        description="Optional explicit maximum payable order total in INR (including delivery fee and taxes).",
+    )
 
 
 class OrderPreviewResponse(BaseModel):
@@ -48,6 +53,7 @@ class OrderPreviewResponse(BaseModel):
     eta_note: str
     requires_high_value_confirmation: bool
     high_value_threshold: int
+    max_total: int | None = None
     confirmation_notice: str | None = None
     expires_at: datetime
 
@@ -61,6 +67,11 @@ class OrderPlaceRequest(BaseModel):
     confirm_high_value: bool | None = Field(
         default=None,
         description="Must be explicitly true when the order total exceeds the high-value threshold.",
+    )
+    max_total: int | None = Field(
+        default=None,
+        gt=0,
+        description="Optional explicit maximum payable order total in INR; cannot weaken a preview-bound max_total.",
     )
 
 

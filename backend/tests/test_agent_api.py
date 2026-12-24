@@ -18,6 +18,7 @@ from app.agent.gemini_client import (
     GeminiFunctionCall,
     GeminiProviderError,
     GeminiTurnResponse,
+    _to_genai_contents,
     normalize_json_schema_for_gemini,
     parse_gemini_response,
 )
@@ -561,6 +562,75 @@ class GenieAgentTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("event: error", err_res.text)
             self.assertIn("504", err_res.text)
 
+    async def test_thought_signature_raw_parts_preserved_and_iteration_limit_respected(self) -> None:
+        from google.genai import types
+
+        # 1. Verify parse_gemini_response preserves raw_parts including thought_signature
+        sig = b"test-thought-signature-bytes"
+        raw_part = types.Part(
+            function_call=types.FunctionCall(name="search_restaurants", args={"city": "Bengaluru"}),
+            thought_signature=sig,
+        )
+        parsed = parse_gemini_response(
+            SimpleNamespace(
+                candidates=[SimpleNamespace(content=SimpleNamespace(parts=[raw_part]))]
+            )
+        )
+        self.assertEqual(len(parsed.raw_parts), 1)
+        self.assertEqual(parsed.raw_parts[0].thought_signature, sig)
+
+        genai_contents = _to_genai_contents(
+            [
+                {"role": "user", "parts": [{"type": "text", "text": "Find veg food"}]},
+                {"role": "model", "raw_parts": parsed.raw_parts},
+            ]
+        )
+        self.assertEqual(genai_contents[1].parts[0].thought_signature, sig)
+
+        # 2. Verify orchestrator forwards raw_parts on subsequent Gemini round and respects MAX_TOOL_ROUNDS
+        token = self._eval_token()
+        headers = {"Authorization": f"Bearer {token}"}
+        mock_with_sig = MockGeminiClient(
+            [
+                GeminiTurnResponse(
+                    function_calls=[GeminiFunctionCall("search_restaurants", {"city": "Bengaluru"})],
+                    raw_parts=[raw_part],
+                ),
+                GeminiTurnResponse(text="Found South Spice Veg in Bengaluru."),
+            ]
+        )
+        async with self._agent_client(mock_with_sig) as client:
+            res = client.post(
+                "/api/agent/chat",
+                json={"message": "Find veg restaurants in Bengaluru", "stream": True},
+                headers=headers,
+            )
+            self.assertEqual(res.status_code, 200)
+            self.assertIn("event: tool_start", res.text)
+            self.assertIn("event: tool_result", res.text)
+            self.assertIn("event: message", res.text)
+            self.assertIn("event: done", res.text)
+            # Second call to Gemini received the preserved raw_parts
+            second_call_contents = mock_with_sig.calls[1]["contents"]
+            self.assertIn("raw_parts", second_call_contents[1])
+            self.assertEqual(second_call_contents[1]["raw_parts"][0].thought_signature, sig)
+
+        # 3. Verify MAX_TOOL_ROUNDS stops infinite tool loops cleanly
+        looping_turns = [
+            GeminiTurnResponse(function_calls=[GeminiFunctionCall("view_cart", {})])
+            for _ in range(12)
+        ]
+        mock_loop = MockGeminiClient(looping_turns)
+        async with self._agent_client(mock_loop) as client:
+            res_loop = client.post(
+                "/api/agent/chat",
+                json={"message": "Loop test"},
+                headers=headers,
+            )
+            self.assertEqual(res_loop.status_code, 200)
+            self.assertEqual(len(mock_loop.calls), 8)
+            self.assertIn("maximum number of tool steps", res_loop.json()["reply"])
+
     async def test_cross_conversation_reuse_cart_modification_and_mcp_auth_failure(self) -> None:
         token = self._eval_token(diet="veg", allergens=[], city="Bengaluru", budget=300)
         headers = {"Authorization": f"Bearer {token}"}
@@ -623,6 +693,61 @@ class GenieAgentTests(unittest.IsolatedAsyncioTestCase):
             # Unauthenticated /api/agent/chat rejected with 401 before touching conversations
             unauth = client.post("/api/agent/chat", json={"message": "Hi"})
             self.assertEqual(unauth.status_code, 401)
+
+    async def test_explicit_budget_preserved_across_turns_and_passed_to_backend(self) -> None:
+        """Verify Genie extracts explicit user budget, preserves it across turns, and enforces max_total."""
+        token = self._eval_token(diet="veg", allergens=[], city="Bengaluru", budget=500)
+        headers = {"Authorization": f"Bearer {token}"}
+
+        mock_gemini = MockGeminiClient(
+            [
+                # Turn 1: User sets explicit budget "under ₹250" and adds AD0001 (180 + delivery = 200 <= 250)
+                GeminiTurnResponse(
+                    function_calls=[GeminiFunctionCall("add_to_cart", {"dish_id": "AD0001", "quantity": 1})]
+                ),
+                GeminiTurnResponse(text="Added Masala Dosa while keeping your ₹250 limit."),
+                # Turn 2: User asks to preview without repeating budget -> orchestrator injects max_total=250
+                GeminiTurnResponse(function_calls=[GeminiFunctionCall("preview_order", {})]),
+                GeminiTurnResponse(text="Preview ready within your ₹250 limit."),
+                # Turn 3: User confirms -> orchestrator passes max_total=250 to place_order
+                GeminiTurnResponse(
+                    function_calls=[GeminiFunctionCall("place_order", {"confirmation_id": "ignored"})]
+                ),
+                GeminiTurnResponse(text="Order placed within your ₹250 budget."),
+            ]
+        )
+
+        async with self._agent_client(mock_gemini) as client:
+            r1 = client.post(
+                "/api/agent/chat",
+                json={"message": "Keep my order under ₹250 and add Masala Dosa"},
+                headers=headers,
+            )
+            self.assertEqual(r1.status_code, 200)
+            conv_id = r1.json()["conversation_id"]
+
+            r2 = client.post(
+                "/api/agent/chat",
+                json={"message": "Preview my order", "conversation_id": conv_id},
+                headers=headers,
+            )
+            self.assertEqual(r2.status_code, 200)
+            prev_event = r2.json()["tool_events"][0]
+            self.assertEqual(prev_event["tool_name"], "preview_order")
+            self.assertEqual(prev_event["arguments"].get("max_total"), 250)
+            self.assertEqual(prev_event["status"], "success")
+            self.assertEqual(r2.json()["pending_confirmation"]["max_total"], 250)
+
+            r3 = client.post(
+                "/api/agent/chat",
+                json={"message": "Yes, confirm the order", "conversation_id": conv_id},
+                headers=headers,
+            )
+            self.assertEqual(r3.status_code, 200)
+            place_event = r3.json()["tool_events"][0]
+            self.assertEqual(place_event["tool_name"], "place_order")
+            self.assertEqual(place_event["arguments"].get("max_total"), 250)
+            self.assertEqual(place_event["status"], "success")
 
 
 if __name__ == "__main__":

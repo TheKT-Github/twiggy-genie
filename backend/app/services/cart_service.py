@@ -14,6 +14,7 @@ from fastapi import HTTPException, status
 from pymongo.database import Database
 from pymongo.errors import DuplicateKeyError
 
+from app.core.allergens import canonicalize_allergen_set
 from app.models.cart import (
     CartItemAddRequest,
     CartItemResponse,
@@ -24,8 +25,8 @@ from app.models.user import DietType
 
 
 def _normalize_allergens(values: list[str]) -> set[str]:
-    """Normalize allergen names for consistent case-insensitive comparison."""
-    return {str(v).strip().lower() for v in values if str(v).strip()}
+    """Canonicalize allergen names for consistent comparison across profile and dish data."""
+    return canonicalize_allergen_set(values)
 
 
 def _validate_diet_compatibility(user_diet: str, dish: dict) -> None:

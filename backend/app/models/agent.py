@@ -30,6 +30,7 @@ class PendingConfirmationState(BaseModel):
     requires_high_value_confirmation: bool = False
     exceeds_default_budget: bool = False
     default_budget: int | None = None
+    max_total: int | None = None
     cart_snapshot: dict[str, Any]
     expires_at: datetime
 
@@ -51,6 +52,7 @@ class AgentChatResponse(BaseModel):
     reply: str
     tool_events: list[ToolEvent] = Field(default_factory=list)
     pending_confirmation: PendingConfirmationState | None = None
+    token_usage: dict[str, int] | None = None
 
 
 class ConversationMessage(BaseModel):

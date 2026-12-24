@@ -28,6 +28,8 @@ class GeminiTurnResponse:
 
     text: str = ""
     function_calls: list[GeminiFunctionCall] = field(default_factory=list)
+    raw_parts: list[Any] = field(default_factory=list)
+    usage_metadata: dict[str, int] | None = None
 
 
 class GeminiProviderError(RuntimeError):
@@ -110,6 +112,9 @@ def _to_genai_contents(contents: list[dict[str, Any]]) -> list[types.Content]:
     genai_contents: list[types.Content] = []
     for item in contents:
         role = item["role"]
+        if item.get("raw_parts"):
+            genai_contents.append(types.Content(role=role, parts=list(item["raw_parts"])))
+            continue
         parts: list[types.Part] = []
         for part in item["parts"]:
             if part["type"] == "text":
@@ -251,7 +256,29 @@ def parse_gemini_response(response: Any) -> GeminiTurnResponse:
     if not texts and not function_calls:
         raise GeminiProviderError("Gemini returned neither text nor tool calls.", status_code=502)
 
+    raw_usage = getattr(response, "usage_metadata", None)
+    usage_dict: dict[str, int] | None = None
+    if raw_usage is not None:
+        prompt_tokens = getattr(raw_usage, "prompt_token_count", None)
+        output_tokens = getattr(raw_usage, "candidates_token_count", None)
+        total_tokens = getattr(raw_usage, "total_token_count", None)
+        cached_tokens = getattr(raw_usage, "cached_content_token_count", None)
+        thinking_tokens = getattr(raw_usage, "thoughts_token_count", None)
+        if any(
+            v is not None
+            for v in (prompt_tokens, output_tokens, total_tokens, cached_tokens, thinking_tokens)
+        ):
+            usage_dict = {
+                "prompt_tokens": int(prompt_tokens or 0),
+                "output_tokens": int(output_tokens or 0),
+                "total_tokens": int(total_tokens or 0),
+                "cached_tokens": int(cached_tokens or 0),
+                "thinking_tokens": int(thinking_tokens or 0),
+            }
+
     return GeminiTurnResponse(
         text="\n".join(texts).strip(),
         function_calls=function_calls,
+        raw_parts=list(parts),
+        usage_metadata=usage_dict,
     )

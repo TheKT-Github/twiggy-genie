@@ -489,6 +489,47 @@ class CommercePhase1Tests(unittest.TestCase):
             400,
         )
 
+    def test_allergen_canonicalization_across_signup_profile_menu_and_cart(self) -> None:
+        # User signs up with plural/synonym aliases: "peanuts" -> "peanut", "milk" -> "dairy"
+        user = self._signup(
+            email="aliases@example.com",
+            diet="veg",
+            allergens=["  PEANUTS ", "milk", "tree-nuts", "sesame"],
+        )
+        self.assertEqual(
+            user["user"]["allergens"],
+            ["peanut", "dairy", "tree_nut", "sesame"],
+        )
+        headers = {"Authorization": f"Bearer {user['access_token']}"}
+
+        # Dish TD0002 has "peanut" -> rejected because "PEANUTS" canonicalized to "peanut"
+        self.assertEqual(
+            self.client.post(
+                "/api/cart/items",
+                json={"dish_id": "TD0002", "quantity": 1},
+                headers=headers,
+            ).status_code,
+            400,
+        )
+
+        # Dish TD0001 has "Dairy" -> rejected because "milk" canonicalized to "dairy"
+        self.assertEqual(
+            self.client.post(
+                "/api/cart/items",
+                json={"dish_id": "TD0001", "quantity": 1},
+                headers=headers,
+            ).status_code,
+            400,
+        )
+
+        # Menu filter exclude_allergens=peanuts excludes TD0002 ("peanut")
+        menu_res = self.client.get(
+            "/api/restaurants/TR001/menu",
+            params={"exclude_allergens": "peanuts,milk"},
+        )
+        self.assertEqual(menu_res.status_code, 200)
+        self.assertEqual(menu_res.json()["dishes"], [])
+
     def test_openapi_schema_includes_phase1_routes(self) -> None:
         res = self.client.get("/openapi.json")
         self.assertEqual(res.status_code, 200)

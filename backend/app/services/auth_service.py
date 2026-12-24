@@ -9,6 +9,7 @@ from fastapi import HTTPException, status
 from pymongo.database import Database
 from pymongo.errors import DuplicateKeyError
 
+from app.core.allergens import canonicalize_allergen_list
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models.user import (
     DietType,
@@ -41,7 +42,7 @@ def serialize_user(user_doc: dict) -> UserProfileResponse:
         email=user_doc["email"],
         city=user_doc["city"],
         diet=DietType(user_doc["diet"]),
-        allergens=list(user_doc.get("allergens", [])),
+        allergens=canonicalize_allergen_list(user_doc.get("allergens", [])),
         delivery_address=user_doc.get("delivery_address", ""),
         default_budget=user_doc.get("default_budget"),
         created_at=user_doc["created_at"],

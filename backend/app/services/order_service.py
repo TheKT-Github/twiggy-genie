@@ -196,6 +196,15 @@ def preview_order(
         restaurant, validated_dishes, subtotal, delivery_coords
     )
     total = subtotal + delivery_fee
+    max_total = payload.max_total if payload is not None else None
+    if max_total is not None and total > max_total:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"Order total (₹{total}, including ₹{subtotal} subtotal and ₹{delivery_fee} "
+                f"delivery fee) exceeds your explicit maximum budget of ₹{max_total}."
+            ),
+        )
 
     threshold = get_high_value_threshold()
     requires_high_value = total > threshold
@@ -228,6 +237,7 @@ def preview_order(
         "travel_minutes": travel_minutes,
         "eta_minutes": eta_minutes,
         "requires_high_value_confirmation": requires_high_value,
+        "max_total": max_total,
         "status": "pending",
         "created_at": now,
         "expires_at": expires_at,
@@ -255,6 +265,7 @@ def preview_order(
         ),
         requires_high_value_confirmation=requires_high_value,
         high_value_threshold=threshold,
+        max_total=max_total,
         confirmation_notice=notice,
         expires_at=expires_at,
     )
@@ -439,6 +450,27 @@ def place_order(db: Database, user: dict, payload: OrderPlaceRequest) -> OrderRe
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Cart has been modified since preview. Please request a new order preview.",
+        )
+
+    # Revalidate explicit maximum budget BEFORE consuming confirmation ID.
+    # Omitting max_total at placement cannot weaken a max_total bound at preview.
+    bound_max_total = confirmation.get("max_total")
+    request_max_total = payload.max_total
+    effective_max_total: int | None = None
+    if bound_max_total is not None and request_max_total is not None:
+        effective_max_total = min(int(bound_max_total), int(request_max_total))
+    elif bound_max_total is not None:
+        effective_max_total = int(bound_max_total)
+    elif request_max_total is not None:
+        effective_max_total = int(request_max_total)
+
+    if effective_max_total is not None and int(confirmation["total"]) > effective_max_total:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"Order total (₹{confirmation['total']}) exceeds your explicit maximum "
+                f"budget of ₹{effective_max_total}."
+            ),
         )
 
     # High-value check BEFORE consuming confirmation ID.
