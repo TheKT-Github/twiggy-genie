@@ -7,9 +7,11 @@ checks this process and asks MongoDB to answer a ping.
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pymongo.errors import PyMongoError
 
+from app.core.config import get_cors_allowed_origins
 from app.core.database import database_status, ensure_app_indexes
 from app.mcp.server import build_mcp_server, create_mcp_asgi_app
 from app.routes import agent, auth, cart, eval as eval_routes, orders, restaurants, users
@@ -39,6 +41,14 @@ app = FastAPI(
     description="Commerce API and remote MCP server for Twiggy Genie.",
     version="0.3.0",
     lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=get_cors_allowed_origins(),
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept"],
 )
 
 app.include_router(auth.router)

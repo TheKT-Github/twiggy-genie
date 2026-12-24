@@ -12,3 +12,5 @@ dist/
 build/
 
 /dataset/
+backend/eval_results/*/
+backend/mcp_test_results/*/

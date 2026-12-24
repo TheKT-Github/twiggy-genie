@@ -142,8 +142,8 @@ def get_gemini_api_key() -> str:
 
 
 def get_gemini_model() -> str:
-    """Gemini model name (default gemini-2.5-flash)."""
-    return os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+    """Gemini model name (default gemini-3.5-flash-lite)."""
+    return os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
 
 
 def get_gemini_timeout_seconds() -> float:
@@ -159,6 +159,16 @@ def get_gemini_timeout_seconds() -> float:
 
 
 def get_mcp_server_url() -> str:
-    """Streamable HTTP URL for the Twiggy MCP server."""
-    default_url = f"http://{get_mcp_host()}:{get_mcp_port()}{get_mcp_path()}"
+    """Streamable HTTP URL for the Twiggy MCP server (defaults to unified FastAPI /mcp)."""
+    default_url = f"http://127.0.0.1:8000{get_mcp_path()}"
     return os.getenv("MCP_SERVER_URL", default_url).strip() or default_url
+
+
+def get_cors_allowed_origins() -> list[str]:
+    """Explicitly allowed CORS origins for browser clients (no wildcard)."""
+    raw = os.getenv("CORS_ALLOWED_ORIGINS", "").strip()
+    if raw:
+        origins = [item.strip() for item in raw.split(",") if item.strip() and item.strip() != "*"]
+        if origins:
+            return origins
+    return ["http://127.0.0.1:5173", "http://localhost:5173"]
