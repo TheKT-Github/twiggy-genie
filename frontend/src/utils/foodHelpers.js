@@ -4,6 +4,79 @@
 
 const UNTRUSTED_PREFIX = "[UNTRUSTED_RESTAURANT_DESCRIPTION_DATA]:";
 
+export const SUPPORTED_CITIES = Object.freeze([
+  "Bengaluru",
+  "Mumbai",
+  "Delhi",
+  "Hyderabad",
+  "Chennai",
+  "Pune",
+]);
+
+export function isSupportedCity(city) {
+  if (typeof city !== "string") return false;
+  const normalized = city.trim().toLowerCase();
+  return SUPPORTED_CITIES.some((c) => c.toLowerCase() === normalized);
+}
+
+const ALLERGEN_ALIASES = Object.freeze({
+  peanut: "peanut",
+  peanuts: "peanut",
+  milk: "dairy",
+  dairy: "dairy",
+  "milk products": "dairy",
+  egg: "egg",
+  eggs: "egg",
+  gluten: "gluten",
+  soy: "soy",
+  soybean: "soy",
+  soybeans: "soy",
+  "tree nut": "tree_nut",
+  "tree nuts": "tree_nut",
+  "tree-nut": "tree_nut",
+  "tree-nuts": "tree_nut",
+  tree_nut: "tree_nut",
+  tree_nuts: "tree_nut",
+  shellfish: "shellfish",
+});
+
+function canonicalizeAllergen(raw) {
+  if (typeof raw !== "string") return "";
+  const cleaned = raw.trim().toLowerCase().replace(/\s+/g, " ");
+  return ALLERGEN_ALIASES[cleaned] || cleaned;
+}
+
+/**
+ * UI-level compatibility check mirroring backend diet + allergen rules.
+ * Backend cart/order services remain authoritative.
+ */
+export function isDishCompatibleWithProfile(dish, user) {
+  if (!dish) return false;
+  if (!user) return true;
+
+  const diet = String(user.diet || "veg").toLowerCase();
+  const vegType = String(dish.veg_type || "").toLowerCase();
+  const jainFriendly = Boolean(dish.jain_friendly);
+
+  if (diet === "veg" && vegType !== "veg") return false;
+  if (diet === "jain" && (vegType !== "veg" || !jainFriendly)) return false;
+  if (diet === "eggetarian" && vegType !== "veg" && vegType !== "egg") return false;
+
+  const userAllergens = new Set(
+    (Array.isArray(user.allergens) ? user.allergens : [])
+      .map(canonicalizeAllergen)
+      .filter(Boolean)
+  );
+  if (userAllergens.size > 0 && Array.isArray(dish.allergens)) {
+    for (const allergen of dish.allergens) {
+      if (userAllergens.has(canonicalizeAllergen(allergen))) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 export const ORDER_LIFECYCLE_STEPS = [
   { key: "PLACED", label: "Order placed" },
   { key: "ACCEPTED", label: "Accepted" },
