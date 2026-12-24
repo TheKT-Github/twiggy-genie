@@ -57,7 +57,9 @@ export default function ProfileModal({ isOpen, user, onProfileSaved, onClose }) 
     return () => {
       active = false;
     };
-  }, [isOpen, user]);
+    // Only refresh when the modal opens; depending on `user` would wipe `successMsg` on save.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
 
   if (!isOpen) return null;
 

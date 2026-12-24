@@ -72,6 +72,18 @@ export default function AppShell() {
   const ordersEpochRef = useRef(0);
   const convListEpochRef = useRef(0);
 
+  useEffect(() => {
+    if (!navOpen && !cartOpen) return undefined;
+    function handleDrawerKeyDown(event) {
+      if (event.key === "Escape") {
+        setNavOpen(false);
+        setCartOpen(false);
+      }
+    }
+    window.addEventListener("keydown", handleDrawerKeyDown);
+    return () => window.removeEventListener("keydown", handleDrawerKeyDown);
+  }, [navOpen, cartOpen]);
+
   const refreshCart = useCallback(async () => {
     const reqEpoch = ++cartEpochRef.current;
     setCartLoading(true);
