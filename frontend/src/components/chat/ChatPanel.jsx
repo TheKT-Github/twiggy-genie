@@ -1,36 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Send, Sparkles, Square } from "lucide-react";
-import { isSupportedCity, SUPPORTED_CITIES } from "../../utils/foodHelpers";
+import { ArrowDown, ArrowUp, Send, Square } from "lucide-react";
+import { shouldShowWelcomeLanding } from "../../utils/welcomeFoodAssets";
 import MenuCards from "./MenuCards";
 import OrderPreviewCard from "./OrderPreviewCard";
 import OrderStatusCard from "./OrderStatusCard";
 import RestaurantCards from "./RestaurantCards";
 import SafeMarkdown from "./SafeMarkdown";
 import ToolActivityList from "./ToolActivityList";
-
-function buildStarterPrompts(user) {
-  const activeCity = isSupportedCity(user?.city) ? user.city : "Bengaluru";
-  const dietLabel =
-    user?.diet === "jain"
-      ? "Jain-friendly"
-      : user?.diet === "eggetarian"
-        ? "eggetarian"
-        : user?.diet === "nonveg"
-          ? "popular"
-          : "vegetarian";
-
-  return [
-    `Find ${dietLabel} restaurants in ${activeCity}`,
-    `Show me options under ₹300 in ${activeCity}`,
-    "What is in my cart?",
-    "Track my latest order",
-  ];
-}
+import WelcomeHero from "./WelcomeHero";
 
 export default function ChatPanel({
   user,
   messages,
   isStreaming,
+  isLoadingConversation = false,
   errorMessage,
   pendingConfirmation,
   onSendMessage,
@@ -43,6 +26,7 @@ export default function ChatPanel({
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const scrollContainerRef = useRef(null);
   const endOfMessagesRef = useRef(null);
+  const composerRef = useRef(null);
   const isNearBottomRef = useRef(true);
   const forceScrollNextRef = useRef(false);
 
@@ -95,8 +79,19 @@ export default function ChatPanel({
   }
 
   const hasMessages = messages.length > 0;
-  const starterPrompts = buildStarterPrompts(user);
-  const citySupported = !user?.city || isSupportedCity(user.city);
+  const showWelcome = shouldShowWelcomeLanding({
+    messagesCount: messages.length,
+    isLoadingConversation,
+  });
+
+  function handleActivateComposer() {
+    composerRef.current?.focus();
+  }
+
+  function handlePromptClick(prompt) {
+    forceScrollNextRef.current = true;
+    onSendMessage(prompt);
+  }
 
   return (
     <main className="center-panel" aria-label="Genie chat workspace">
@@ -105,49 +100,18 @@ export default function ChatPanel({
         className="conversation-area"
         onScroll={updateScrollState}
       >
-        {!hasMessages ? (
-          <div className="welcome-card">
-            <div className="welcome-badge">
-              <Sparkles size={16} aria-hidden="true" />
-              <span>Genie Ready</span>
-            </div>
-            <h1>Hello, {user?.name || "there"}</h1>
-            <p className="welcome-description">
-              Twiggy Genie helps you discover restaurants in{" "}
-              <strong>{citySupported ? user?.city : SUPPORTED_CITIES.join(", ")}</strong>,
-              filter menus around your <strong>{user?.diet}</strong> preference
-              {user?.allergens?.length ? ` (excluding ${user.allergens.join(", ")})` : ""},
-              manage your cart, and safely preview and confirm orders.
-            </p>
-
-            {!citySupported && (
-              <div className="city-coverage-notice" role="note">
-                Your profile city (<strong>{user?.city}</strong>) is outside the current dataset
-                coverage ({SUPPORTED_CITIES.join(", ")}). You can browse any of those six supported
-                cities below or update your city in Profile.
-              </div>
-            )}
-
-            <div className="starter-prompts-block">
-              <p className="starter-label">Try asking Genie:</p>
-              <div className="starter-grid">
-                {starterPrompts.map((prompt) => (
-                  <button
-                    key={prompt}
-                    type="button"
-                    className="starter-chip is-interactive"
-                    onClick={() => {
-                      forceScrollNextRef.current = true;
-                      onSendMessage(prompt);
-                    }}
-                    disabled={isStreaming}
-                  >
-                    {prompt}
-                  </button>
-                ))}
-              </div>
-            </div>
+        {isLoadingConversation && !hasMessages ? (
+          <div className="conversation-loading-state" role="status" aria-live="polite">
+            <div className="spinner" aria-hidden="true" />
+            <p>Loading conversation...</p>
           </div>
+        ) : showWelcome ? (
+          <WelcomeHero
+            user={user}
+            isStreaming={isStreaming}
+            onSelectPrompt={handlePromptClick}
+            onActivateComposer={handleActivateComposer}
+          />
         ) : (
           <div className="messages-stream" role="log" aria-live="polite">
             {messages.map((msg, msgIdx) => {
@@ -291,6 +255,7 @@ export default function ChatPanel({
 
       <form className="composer-shell" onSubmit={handleFormSubmit} aria-label="Message composer">
         <textarea
+          ref={composerRef}
           rows={1}
           className="composer-input composer-textarea"
           placeholder="Ask Genie to find restaurants, check menus, or manage your order..."

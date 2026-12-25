@@ -49,6 +49,7 @@ export default function AppShell() {
   const [messages, setMessages] = useState([]);
   const [pendingConfirmation, setPendingConfirmation] = useState(null);
   const [isStreaming, setIsStreaming] = useState(false);
+  const [isLoadingConversation, setIsLoadingConversation] = useState(false);
   const [chatError, setChatError] = useState("");
 
   const [conversations, setConversations] = useState([]);
@@ -188,6 +189,7 @@ export default function AppShell() {
     setMessages([]);
     setPendingConfirmation(null);
     setIsStreaming(false);
+    setIsLoadingConversation(false);
     setChatError("");
   }, []);
 
@@ -451,6 +453,7 @@ export default function AppShell() {
       abortControllerRef.current = null;
     }
     setIsStreaming(false);
+    setIsLoadingConversation(true);
     setChatError("");
     setActiveView("chat");
     setNavOpen(false);
@@ -465,6 +468,10 @@ export default function AppShell() {
     } catch (err) {
       if (chatEpochRef.current === nextEpoch) {
         setChatError(err?.message || "Could not load selected conversation.");
+      }
+    } finally {
+      if (chatEpochRef.current === nextEpoch) {
+        setIsLoadingConversation(false);
       }
     }
   }
@@ -640,6 +647,7 @@ export default function AppShell() {
           user={user}
           messages={messages}
           isStreaming={isStreaming}
+          isLoadingConversation={isLoadingConversation}
           errorMessage={chatError}
           pendingConfirmation={pendingConfirmation}
           onSendMessage={handleSendMessage}
