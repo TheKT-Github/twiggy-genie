@@ -4,15 +4,20 @@ The module opens one client and reuses it. Calling code asks for the
 database by name and can ping MongoDB without knowing connection details.
 """
 
+import logging
+
+import certifi
 from pymongo import MongoClient
 from pymongo.database import Database
 from pymongo.errors import PyMongoError
 
 from app.core.config import get_database_name, get_mongodb_uri
 
-# Wait at most 3 seconds so a stopped database fails quickly.
-SERVER_SELECTION_TIMEOUT_MS = 3000
+# Wait up to 10 seconds for DNS SRV/TLS handshake on cloud hosts such as Render -> Atlas.
+SERVER_SELECTION_TIMEOUT_MS = 10000
+CONNECT_TIMEOUT_MS = 10000
 
+logger = logging.getLogger(__name__)
 _client: MongoClient | None = None
 
 
@@ -20,10 +25,14 @@ def get_client() -> MongoClient:
     """Return the shared MongoDB client, creating it on first use."""
     global _client
     if _client is None:
-        _client = MongoClient(
-            get_mongodb_uri(),
-            serverSelectionTimeoutMS=SERVER_SELECTION_TIMEOUT_MS,
-        )
+        uri = get_mongodb_uri()
+        client_kwargs: dict[str, object] = {
+            "serverSelectionTimeoutMS": SERVER_SELECTION_TIMEOUT_MS,
+            "connectTimeoutMS": CONNECT_TIMEOUT_MS,
+        }
+        if uri.startswith("mongodb+srv://"):
+            client_kwargs["tlsCAFile"] = certifi.where()
+        _client = MongoClient(uri, **client_kwargs)
     return _client
 
 
@@ -41,11 +50,16 @@ def database_status() -> str:
     """Return 'healthy' when ping works, otherwise 'unhealthy'.
 
     Connection failures, timeouts, and missing settings are reported as
-    a status string. They do not crash the API process.
+    a status string without exposing credentials.
     """
     try:
         ping_database()
-    except (PyMongoError, RuntimeError, OSError):
+    except (PyMongoError, RuntimeError, OSError) as error:
+        logger.warning(
+            "MongoDB health check failed: exception_type=%s code=%s",
+            type(error).__name__,
+            getattr(error, "code", None),
+        )
         return "unhealthy"
     return "healthy"
 

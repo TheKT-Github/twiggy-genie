@@ -5,6 +5,7 @@ checks this process and asks MongoDB to answer a ping.
 """
 
 from contextlib import asynccontextmanager
+import logging
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -17,6 +18,7 @@ from app.mcp.server import build_mcp_server, create_mcp_asgi_app
 from app.routes import agent, auth, cart, eval as eval_routes, orders, restaurants, users
 from app.services.order_simulator import order_simulator
 
+logger = logging.getLogger(__name__)
 mcp_server = build_mcp_server()
 
 
@@ -25,8 +27,12 @@ async def lifespan(_app: FastAPI):
     """Ensure application MongoDB indexes exist and manage simulator + MCP session manager."""
     try:
         ensure_app_indexes()
-    except (PyMongoError, RuntimeError, OSError):
-        pass
+    except (PyMongoError, RuntimeError, OSError) as error:
+        logger.warning(
+            "Startup index initialization skipped: exception_type=%s code=%s",
+            type(error).__name__,
+            getattr(error, "code", None),
+        )
     order_simulator.start()
     try:
         async with mcp_server.session_manager.run():
