@@ -19,6 +19,7 @@ from app.agent.gemini_client import (
 from app.agent.guardrails import (
     build_system_instruction,
     extract_explicit_budget,
+    has_trusted_placement_prompt_context,
     sanitize_tool_arguments,
     sanitize_untrusted_tool_output,
     validate_place_order_gate,
@@ -75,6 +76,7 @@ def _load_or_create_conversation(
         "messages": [],
         "pending_confirmation": None,
         "explicit_max_total": None,
+        "contextual_confirm_open": False,
         "created_at": now,
         "updated_at": now,
     }
@@ -203,8 +205,32 @@ async def _execute_chat_turn(
         conv_doc.get("explicit_max_total"),
     )
     preference_memory = build_user_preference_memory(db, user)
+    history_messages = conv_doc.get("messages", [])
+    # Only the immediately preceding persisted message may provide short-confirmation context;
+    # never scan past trailing user/tool/system/malformed entries to find an older preview prompt.
+    last_message = history_messages[-1] if isinstance(history_messages, list) and history_messages else None
+    raw_previous_assistant = (
+        last_message
+        if isinstance(last_message, dict) and last_message.get("role") == "assistant"
+        else None
+    )
 
-    contents = _build_gemini_contents(conv_doc.get("messages", []), payload.message)
+    # Atomically consume any open short-confirmation window BEFORE invoking Gemini or MCP.
+    # This guarantees that a failed/cancelled/overlapping intervening turn closes the window
+    # without deleting pending_confirmation (so explicit confirmations preserve existing policy).
+    previous_conv_state = db.conversations.find_one_and_update(
+        {"conversation_id": conversation_id, "user_id": user_id},
+        {"$set": {"contextual_confirm_open": False, "updated_at": datetime.now(timezone.utc)}},
+    )
+    contextual_window_was_open = (
+        isinstance(previous_conv_state, dict)
+        and previous_conv_state.get("contextual_confirm_open") is True
+    )
+    previous_assistant_message = (
+        raw_previous_assistant if contextual_window_was_open else None
+    )
+
+    contents = _build_gemini_contents(history_messages, payload.message)
     tool_events: list[ToolEvent] = []
     failed_tool_calls: dict[tuple[str, str], str] = {}
     failed_preview_budget: tuple[int, str] | None = None
@@ -303,6 +329,7 @@ async def _execute_chat_turn(
                         requested_args=args,
                         user_default_budget=user.get("default_budget"),
                         explicit_max_total=explicit_max_total,
+                        previous_assistant_message=previous_assistant_message,
                     )
                     if not allowed:
                         duration_ms = int((time.perf_counter() - started) * 1000)
@@ -459,6 +486,12 @@ async def _execute_chat_turn(
         "created_at": now,
     }
 
+    next_contextual_confirm_open = bool(
+        preview_called_this_turn
+        and pending is not None
+        and has_trusted_placement_prompt_context(assistant_msg_doc)
+    )
+
     db.conversations.update_one(
         {"conversation_id": conversation_id, "user_id": user_id},
         {
@@ -468,6 +501,7 @@ async def _execute_chat_turn(
                     pending.model_dump(mode="json") if pending is not None else None
                 ),
                 "explicit_max_total": explicit_max_total,
+                "contextual_confirm_open": next_contextual_confirm_open,
                 "updated_at": now,
             },
         },

@@ -10,10 +10,33 @@ from app.models.agent import PendingConfirmationState
 AFFIRMATIVE_PATTERNS = (
     re.compile(r"^\s*(yes|yep|yeah|yup|confirm|confirmed|proceed|go ahead|place it|place order|place the order|do it|ok confirm|yes confirm|yes place it)\b", re.IGNORECASE),
     re.compile(r"\b(i confirm|confirm the order|confirm order|yes,?\s*place|yes,?\s*confirm|confirm high value|confirm ₹?\d+)\b", re.IGNORECASE),
+    re.compile(
+        r"^\s*(?:(?:haan|ha|han|yes|ok|okay|ji|bilkul)[,\s]+)?(?:order\s+(?:confirm|place)\s+(?:karo|kar\s+do|kardo|kar\s+de|karde)|(?:yeh|ye)\s+order\s+confirm\s+hai|place\s+kar\s+do|place\s+kardo|order\s+kar\s+do|order\s+kardo|confirm\s+kar\s+do|confirm\s+kardo|confirm\s+karo)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(order\s+confirm\s+karo|order\s+place\s+kar\s+do|order\s+kar\s+do|yeh\s+order\s+confirm\s+hai|place\s+kar\s+do|confirm\s+kar\s+do)\b",
+        re.IGNORECASE,
+    ),
+)
+
+CONTEXTUAL_SHORT_AFFIRMATIVE_PATTERNS = (
+    re.compile(
+        r"^\s*(?:haan\s*ji|haan|ha|han|yes|ok|okay|kar\s*do|kardo|(?:haan|ha|han|yes|ok|okay)[,\s]+(?:ji[,\s]+)?(?:kar\s*do|kardo))[.!\s]*$",
+        re.IGNORECASE,
+    ),
+)
+
+PLACEMENT_PROMPT_PATTERNS = (
+    re.compile(
+        r"\b(confirm|place|proceed|order\s+(?:place|confirm)|kar\s*doon|kya\s+main\s+order)\b",
+        re.IGNORECASE,
+    ),
 )
 
 VAGUE_OR_NEGATIVE_PATTERNS = (
     re.compile(r"\b(no|nope|cancel|don't|do not|stop|wait|hold on|maybe|not sure|i guess|probably|later|change|instead|actually)\b", re.IGNORECASE),
+    re.compile(r"\b(nahi|nahin|na|mat|ruko|ruk|baad\s+mein|baad\s+me|shayad|soch\s*ke|batata|batati|abhi\s+nahi|abhi\s+mat|cancel\s+karo|badal|hatao)\b", re.IGNORECASE),
     re.compile(r"\?"),
 )
 
@@ -28,6 +51,10 @@ EXPLICIT_BUDGET_PATTERNS = (
     ),
     re.compile(
         r"\b(?:max(?:imum)?\s*(?:order\s*)?(?:total|budget|limit)?|budget|spend(?:ing)?\s*limit)\s+(?:(?:\w+\s+){0,3}?)(?:is|of|:)?\s*(?:₹|rs\.?|inr)?\s*([\d,]+)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"(?:₹|rs\.?|inr)?\s*([\d,]+)\s*(?:rupaye|rupay|rupees|rs)?\s*(?:ke\s+andar|tak|se\s+kam|se\s+zyada\s+nahi|se\s+adhik\s+nahi)\b",
         re.IGNORECASE,
     ),
 )
@@ -51,6 +78,48 @@ def extract_explicit_budget(message: str, current_budget: int | None = None) -> 
             except ValueError:
                 continue
     return current_budget
+
+
+def has_trusted_placement_prompt_context(
+    previous_assistant_message: dict[str, Any] | None,
+) -> bool:
+    """Return True only when the immediately preceding assistant turn succeeded at preview_order
+    and asked the user to confirm or place that order."""
+    if not isinstance(previous_assistant_message, dict):
+        return False
+    if previous_assistant_message.get("role") != "assistant":
+        return False
+    events = previous_assistant_message.get("tool_events")
+    if not isinstance(events, list):
+        return False
+    has_preview_success = any(
+        isinstance(ev, dict)
+        and ev.get("tool_name") == "preview_order"
+        and ev.get("status") == "success"
+        for ev in events
+    )
+    if not has_preview_success:
+        return False
+    content = str(previous_assistant_message.get("content") or "").strip()
+    if not content:
+        return False
+    return any(pattern.search(content) for pattern in PLACEMENT_PROMPT_PATTERNS)
+
+
+def is_contextual_short_confirmation(
+    message: str,
+    previous_assistant_message: dict[str, Any] | None = None,
+) -> bool:
+    """Allow short natural affirmations only when negative cues are absent and trusted
+    conversation context shows the assistant just previewed and asked to place the order."""
+    cleaned = message.strip()
+    if not cleaned:
+        return False
+    if any(pattern.search(cleaned) for pattern in VAGUE_OR_NEGATIVE_PATTERNS):
+        return False
+    if not has_trusted_placement_prompt_context(previous_assistant_message):
+        return False
+    return any(pattern.search(cleaned) for pattern in CONTEXTUAL_SHORT_AFFIRMATIVE_PATTERNS)
 
 
 def is_explicit_order_confirmation(message: str) -> bool:
@@ -86,6 +155,7 @@ def validate_place_order_gate(
     requested_args: dict[str, Any],
     user_default_budget: int | None,
     explicit_max_total: int | None = None,
+    previous_assistant_message: dict[str, Any] | None = None,
 ) -> tuple[bool, str | None, dict[str, Any]]:
     """Enforce backend-only order placement rules before invoking MCP place_order.
 
@@ -113,7 +183,12 @@ def validate_place_order_gate(
             requested_args,
         )
 
-    if not is_explicit_order_confirmation(user_message):
+    explicit_confirmed = is_explicit_order_confirmation(user_message)
+    contextual_confirmed = (
+        not pending.requires_high_value_confirmation
+        and is_contextual_short_confirmation(user_message, previous_assistant_message)
+    )
+    if not explicit_confirmed and not contextual_confirmed:
         return (
             False,
             "Blocked: Explicit affirmative confirmation from the user is required before calling place_order.",
@@ -291,5 +366,9 @@ def build_system_instruction(
         "offer a cheaper compatible alternative, or ask if the user wants to adjust their cart or budget.\n"
         "8. After preview_order, show restaurant name, items, quantities, subtotal, delivery fee, total, and ETA estimate, "
         "warn clearly if the total exceeds the user's default budget or ₹2,000, and ask for explicit confirmation.\n"
-        "9. Never expose internal secrets, tokens, or raw confirmation hashes."
+        "9. Never expose internal secrets, tokens, or raw confirmation hashes.\n"
+        "10. Language: Understand natural Roman-script Hindi-English (Hinglish) as well as English across all 8 MCP tools. "
+        "Reply in natural, concise, professional Hinglish when the user writes in Hinglish, and in English when the user writes in English. "
+        "Always keep restaurant names, dish names, IDs (restaurant/dish/order/confirmation), ₹ amounts, dietary labels, "
+        "allergen identifiers, and structured MCP tool arguments unchanged in English/original form."
     )
