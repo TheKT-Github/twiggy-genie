@@ -2634,7 +2634,225 @@ body,
   .welcome-hero-media,
   .welcome-hero-glow,
   .welcome-sparkle-icon,
-  .craving-card {
+  .craving-card,
+  .auth-hero-image-frame,
+  .auth-hero-glow {
     animation: none !important;
+  }
+}
+
+/* =========================================================
+   Phase 10C: Auth Page Food-First Split-Screen Polish
+   ========================================================= */
+
+.auth-layout {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  background: #101114;
+}
+
+.auth-hero {
+  position: relative;
+  overflow: hidden;
+  background: radial-gradient(circle at 22% 18%, rgba(255, 107, 53, 0.16), transparent 46%),
+    linear-gradient(155deg, #101114 0%, #171920 100%);
+  color: #fff3e4;
+  padding: clamp(2rem, 4.5vw, 3.75rem);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.auth-hero-glow {
+  position: absolute;
+  top: 10%;
+  right: -8%;
+  width: 340px;
+  height: 340px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 107, 53, 0.24) 0%, rgba(255, 179, 71, 0.08) 52%, transparent 72%);
+  filter: blur(24px);
+  pointer-events: none;
+  animation: glowBreathe 6s ease-in-out infinite;
+}
+
+.auth-hero-inner {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 560px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.auth-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.auth-brand-mark {
+  color: #ff6b35;
+}
+
+.auth-lang-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.28rem 0.72rem;
+  border-radius: var(--radius-full);
+  background: rgba(255, 107, 53, 0.14);
+  border: 1px solid rgba(255, 179, 71, 0.3);
+  color: #ffb347;
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.auth-hero-title {
+  margin: 0;
+  font-size: clamp(1.9rem, 3.3vw, 2.75rem);
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+  color: #fff3e4;
+}
+
+.auth-hero-title span {
+  background: linear-gradient(95deg, #ff6b35 0%, #ffb347 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.auth-hero .auth-hero-copy {
+  margin: 0;
+  color: #c2b8ac;
+  font-size: 0.96rem;
+  line-height: 1.55;
+  max-width: 48ch;
+}
+
+.auth-food-showcase {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0.25rem 0;
+}
+
+.auth-hero-image-frame {
+  width: 100%;
+  max-height: 250px;
+  aspect-ratio: 16 / 9;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 179, 71, 0.26);
+  background: #1c1e24;
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.45);
+}
+
+.auth-hero-image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.auth-food-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+
+.auth-food-thumb {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.32rem;
+  border-radius: 12px;
+  background: #1c1e24;
+  border: 1px solid rgba(255, 243, 228, 0.08);
+  transition: transform 0.2s ease, border-color 0.2s ease;
+}
+
+.auth-food-thumb:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 107, 53, 0.45);
+}
+
+.auth-food-thumb-img {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  border-radius: 8px;
+  display: block;
+}
+
+.auth-food-thumb span {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #e5ddd3;
+}
+
+.auth-hero .auth-highlights {
+  margin: 0.2rem 0 0;
+  gap: 0.55rem;
+}
+
+.auth-hero .auth-highlights li {
+  color: #e5ddd3;
+  font-size: 0.88rem;
+}
+
+.auth-hero .auth-highlights svg {
+  color: #ffb347;
+}
+
+.auth-layout .auth-card-container {
+  background: var(--bg-page);
+}
+
+@media (max-width: 960px) {
+  .auth-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .auth-hero {
+    padding: 1.5rem 1.25rem;
+  }
+
+  .auth-hero-image-frame {
+    max-height: 180px;
+  }
+
+  .auth-food-strip {
+    display: none;
+  }
+}
+
+@media (max-width: 768px) {
+  .auth-card-container {
+    padding: var(--space-4);
+  }
+
+  .auth-card {
+    padding: var(--space-5);
+  }
+
+  .auth-hero-title {
+    font-size: 1.55rem;
+  }
+
+  .auth-hero-image-frame {
+    max-height: 132px;
+    border-radius: 14px;
+  }
+
+  .auth-highlights {
+    display: none;
   }
 }

@@ -23,7 +23,7 @@ export default function WelcomeHero({
         <div className="welcome-hero-copy">
           <div className="welcome-hero-badge">
             <Sparkles size={14} className="welcome-sparkle-icon" aria-hidden="true" />
-            <span>AI-Powered Food Ordering</span>
+            <span>AI-Powered · English &amp; Hinglish</span>
           </div>
 
           <h1 className="welcome-hero-title">
