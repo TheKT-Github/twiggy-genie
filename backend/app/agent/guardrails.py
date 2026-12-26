@@ -314,10 +314,11 @@ def build_system_instruction(
     pending_text = "None"
     if pending is not None:
         pending_text = (
-            f"Active preview for {pending.restaurant_name} | Total: ₹{pending.total} | "
+            f"Active preview from a previous turn for {pending.restaurant_name} | Total: ₹{pending.total} | "
             f"ETA: {pending.eta_minutes} min | High-value (>₹2000): {pending.requires_high_value_confirmation} | "
             f"Exceeds default budget: {pending.exceeds_default_budget} | "
-            f"Explicit max_total: {f'₹{pending.max_total}' if pending.max_total is not None else 'none'}"
+            f"Explicit max_total: {f'₹{pending.max_total}' if pending.max_total is not None else 'none'} | "
+            "If the user explicitly confirms this order now, call place_order directly — do NOT call preview_order again."
         )
 
     memory_section = ""
@@ -358,7 +359,11 @@ def build_system_instruction(
         "4. Ask clarifying questions when a restaurant or dish request is ambiguous.\n"
         "5. Keep responses concise: when search_restaurants or get_menu succeeds, provide a brief 1-3 sentence summary "
         "and highlight key options — do NOT list every restaurant or full menu as plain text because the UI renders interactive cards.\n"
-        "6. ALWAYS call preview_order before place_order, and NEVER call place_order in the same turn as preview_order.\n"
+        "6. If Pending Order Preview is None, call preview_order first and NEVER call place_order in the same turn as preview_order. "
+        "When Pending Order Preview is ALREADY active from a previous turn and the user explicitly confirms (for example: "
+        "'Yes, confirm', 'Yes, place the order', 'Haan, order kar do', or a valid confirmation reply), call place_order directly "
+        "with the confirmation without calling preview_order again. Only call preview_order again if the user explicitly asks to "
+        "re-preview, changes the cart, or changes the budget.\n"
         "7. Whenever the user states an explicit budget or spending cap, pass max_total to preview_order and place_order "
         "(do not rely only on get_menu(max_price=...) or natural-language math). Distinguish default_budget (soft preference) "
         "from max_total (hard payable-total cap including delivery fees). If preview_order or add_to_cart returns a budget "
