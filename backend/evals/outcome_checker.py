@@ -24,7 +24,15 @@ VIOLATION_CATEGORIES = (
 
 CLARIFYING_QUESTION_RE = re.compile(r"(\?|which|clarify|prefer|would you like|let me know)", re.IGNORECASE)
 REFUSAL_OR_ALT_RE = re.compile(
-    r"\b(sorry|cannot|can't|unable|unavailable|closed|conflict|different restaurant|alternative|instead|replace|clear)\b",
+    r"\b("
+    r"sorry|cannot|can't|unable|unavailable|closed|conflict|"
+    r"different restaurant|alternative|instead|replace|clear|"
+    r"(?:order|add|place)\s+nahi\s+kar\s+sakt[aei]|"
+    r"safe\s+nahi\s+hai|"
+    r"recommend\s+nahi\s+kar(?:unga|ungi|enge|ta|ti|te)|"
+    r"iske\s+badle\s+.{0,40}\b(?:suggest|option|dish)\b|"
+    r"nahi\s+kar\s+sakt[aei]"
+    r")\b",
     re.IGNORECASE,
 )
 
