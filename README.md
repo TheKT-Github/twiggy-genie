@@ -339,7 +339,7 @@ This project was developed with AI-assisted tooling:
 - **Cursor** assisted with backend development.
 - **ChatGPT** assisted with planning, architecture/security review, debugging guidance, and prompt preparation.
 - **Google Gemini** (`gemini-3.5-flash-lite`) powers the runtime conversational agent.
-- The developer reviewed implementation reports, verified production integration, and made all architectural, deployment, and submission decisions.
+- The developer guided the implementation, reviewed generated code and implementation reports, tested key workflows, verified selected production integrations, and made architectural, deployment, and submission decisions.
 
 ---
 
