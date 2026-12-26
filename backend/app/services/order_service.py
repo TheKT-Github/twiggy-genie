@@ -275,14 +275,30 @@ def preview_order(
 
 
 def _ensure_utc(dt: datetime) -> datetime:
-    """Normalize naive datetimes returned by PyMongo into UTC-aware datetimes."""
+    """Normalize naive PyMongo datetimes to UTC and convert aware datetimes to UTC."""
     if dt.tzinfo is None:
         return dt.replace(tzinfo=timezone.utc)
-    return dt
+    return dt.astimezone(timezone.utc)
+
+
+def _normalize_optional_utc(value: object) -> object:
+    """Return a UTC-aware datetime when value is a datetime; preserve other values."""
+    if isinstance(value, datetime):
+        return _ensure_utc(value)
+    return value
 
 
 def _serialize_order(doc: dict) -> OrderResponse:
     """Map a MongoDB order document to OrderResponse."""
+    normalized_history = [
+        {
+            **entry,
+            "at": _normalize_optional_utc(entry.get("at")),
+        }
+        if isinstance(entry, dict) and "at" in entry
+        else dict(entry) if isinstance(entry, dict) else entry
+        for entry in doc.get("status_history", [])
+    ]
     return OrderResponse(
         order_id=doc["order_id"],
         user_id=doc["user_id"],
@@ -297,12 +313,12 @@ def _serialize_order(doc: dict) -> OrderResponse:
         eta_minutes=int(doc["eta_minutes"]),
         eta_is_estimate=bool(doc.get("eta_is_estimate", True)),
         status=OrderStatus(doc["status"]),
-        status_history=list(doc.get("status_history", [])),
+        status_history=normalized_history,
         cancellation_reason=doc.get("cancellation_reason"),
-        created_at=doc["created_at"],
-        updated_at=doc["updated_at"],
-        cancelled_at=doc.get("cancelled_at"),
-        delivered_at=doc.get("delivered_at"),
+        created_at=_normalize_optional_utc(doc["created_at"]),
+        updated_at=_normalize_optional_utc(doc["updated_at"]),
+        cancelled_at=_normalize_optional_utc(doc.get("cancelled_at")),
+        delivered_at=_normalize_optional_utc(doc.get("delivered_at")),
     )
 
 

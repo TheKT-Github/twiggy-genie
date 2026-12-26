@@ -170,20 +170,48 @@ export function getOrderTimelineState(status, statusHistory = []) {
   };
 }
 
+export const ORDER_TIME_ZONE = "Asia/Kolkata";
+
 /**
- * Format an ISO timestamp with hours, minutes, and seconds so sub-minute
- * simulated order transitions remain visibly distinct.
+ * Format an ISO timestamp in IST (Asia/Kolkata) with hours, minutes, and
+ * seconds so sub-minute simulated order transitions remain visibly distinct
+ * regardless of the viewer's browser timezone.
  */
 export function formatOrderTimestamp(iso) {
   if (!iso) return "";
   try {
     const date = new Date(iso);
     if (Number.isNaN(date.getTime())) return "";
-    return date.toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-    });
+    return date
+      .toLocaleTimeString("en-IN", {
+        timeZone: ORDER_TIME_ZONE,
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: true,
+      })
+      .replace(/\b(am|pm)\b/i, (match) => match.toUpperCase());
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Format an ISO timestamp as date + time in IST (Asia/Kolkata) for order headers.
+ */
+export function formatOrderDateTime(iso) {
+  if (!iso) return "";
+  try {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return "";
+    return date
+      .toLocaleString("en-IN", {
+        timeZone: ORDER_TIME_ZONE,
+        dateStyle: "medium",
+        timeStyle: "short",
+        hour12: true,
+      })
+      .replace(/\b(am|pm)\b/i, (match) => match.toUpperCase());
   } catch {
     return "";
   }

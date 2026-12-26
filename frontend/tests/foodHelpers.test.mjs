@@ -1,8 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  ORDER_TIME_ZONE,
   cleanRestaurantDescription,
   extractSafePreviewDisplay,
+  formatOrderDateTime,
   formatOrderTimestamp,
   getOrderTimelineState,
   isOrderCancellable,
@@ -101,4 +103,44 @@ test("formatOrderTimestamp preserves seconds so sub-minute transitions stay dist
   assert.equal(placedOnly.steps[1].completed, false);
   assert.equal(placedOnly.steps[1].at, null);
   assert.equal(placedOnly.steps[4].at, null);
+});
+
+test("order timestamps convert UTC to IST (Asia/Kolkata) consistently with seconds", () => {
+  assert.equal(ORDER_TIME_ZONE, "Asia/Kolkata");
+
+  assert.equal(formatOrderTimestamp("2026-12-26T17:16:34Z"), "10:46:34 PM");
+  assert.equal(formatOrderTimestamp("2026-12-26T17:16:45Z"), "10:46:45 PM");
+  assert.equal(formatOrderTimestamp("2026-12-26T17:16:56Z"), "10:46:56 PM");
+  assert.equal(formatOrderTimestamp("2026-12-26T17:17:06Z"), "10:47:06 PM");
+  assert.equal(formatOrderTimestamp("2026-12-26T17:17:17Z"), "10:47:17 PM");
+
+  // Midnight rollover into the next IST calendar date.
+  assert.equal(formatOrderTimestamp("2026-12-26T18:30:00Z"), "12:00:00 AM");
+  const rolloverDateTime = formatOrderDateTime("2026-12-26T18:30:00Z");
+  assert.match(rolloverDateTime, /27/);
+  assert.match(rolloverDateTime, /Dec/i);
+  assert.match(rolloverDateTime, /2026/);
+  assert.match(rolloverDateTime, /12:00\s*AM/);
+
+  // Missing and invalid values never throw.
+  assert.equal(formatOrderDateTime(""), "");
+  assert.equal(formatOrderDateTime(null), "");
+  assert.equal(formatOrderDateTime("invalid-date"), "");
+
+  // Timeline labels and step timestamps match across both chat and Orders panel callers.
+  const timeline = getOrderTimelineState("DELIVERED", [
+    { status: "PLACED", at: "2026-12-26T17:16:34Z" },
+    { status: "ACCEPTED", at: "2026-12-26T17:16:45Z" },
+    { status: "PREPARING", at: "2026-12-26T17:16:56Z" },
+    { status: "OUT_FOR_DELIVERY", at: "2026-12-26T17:17:06Z" },
+    { status: "DELIVERED", at: "2026-12-26T17:17:17Z" },
+  ]);
+  assert.deepEqual(
+    timeline.steps.map((step) => step.label),
+    ["Order placed", "Accepted", "Preparing", "Out for delivery", "Delivered"]
+  );
+  assert.deepEqual(
+    timeline.steps.map((step) => formatOrderTimestamp(step.at)),
+    ["10:46:34 PM", "10:46:45 PM", "10:46:56 PM", "10:47:06 PM", "10:47:17 PM"]
+  );
 });

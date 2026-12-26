@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from app.core.database import ensure_app_indexes, get_client, get_database
 from app.main import app
-from app.services.order_service import hash_confirmation_id
+from app.services.order_service import _ensure_utc, _serialize_order, hash_confirmation_id
 from app.services.order_simulator import step_due_orders
 
 TEST_DB_NAME = "twiggy_genie_test"
@@ -445,6 +445,184 @@ class OrdersPhase2Tests(unittest.TestCase):
         step_due_orders(self.db, now=datetime.now(timezone.utc) + timedelta(seconds=60))
         after_tick = self.client.get(f"/api/orders/{order_id_2}", headers=headers_a).json()
         self.assertEqual(after_tick["status"], "CANCELLED")
+
+
+class OrderTimestampSerializationTests(unittest.TestCase):
+    """Focused unit tests verifying UTC-aware order timestamp serialization."""
+
+    def _sample_order_doc(
+        self,
+        *,
+        created_at: datetime,
+        updated_at: datetime,
+        history: list[dict],
+        cancelled_at: datetime | None = None,
+        delivered_at: datetime | None = None,
+        order_status: str = "DELIVERED",
+    ) -> dict:
+        return {
+            "order_id": "ORD-TEST123456",
+            "user_id": "user-1",
+            "restaurant_id": "OR001",
+            "restaurant_name": "Spice Route Kitchen",
+            "delivery_address": "12 MG Road, Bengaluru",
+            "items": [
+                {
+                    "dish_id": "OD0001",
+                    "name": "Veg Thali",
+                    "unit_price": 300,
+                    "quantity": 1,
+                    "line_total": 300,
+                    "veg_type": "veg",
+                    "jain_friendly": True,
+                    "allergens": [],
+                }
+            ],
+            "item_count": 1,
+            "subtotal": 300,
+            "delivery_fee": 35,
+            "total": 335,
+            "eta_minutes": 30,
+            "eta_is_estimate": True,
+            "status": order_status,
+            "status_history": history,
+            "cancellation_reason": None,
+            "created_at": created_at,
+            "updated_at": updated_at,
+            "cancelled_at": cancelled_at,
+            "delivered_at": delivered_at,
+        }
+
+    def test_naive_mongodb_utc_timestamp_serializes_with_z(self) -> None:
+        naive = datetime(2026, 12, 26, 17, 16, 34)
+        doc = self._sample_order_doc(
+            created_at=naive,
+            updated_at=naive,
+            history=[{"status": "PLACED", "at": naive}],
+            order_status="PLACED",
+        )
+        payload = _serialize_order(doc).model_dump(mode="json")
+        self.assertEqual(payload["created_at"], "2026-12-26T17:16:34Z")
+        self.assertEqual(payload["updated_at"], "2026-12-26T17:16:34Z")
+        self.assertEqual(payload["status_history"][0]["at"], "2026-12-26T17:16:34Z")
+
+    def test_aware_utc_timestamp_serializes_with_z(self) -> None:
+        aware_utc = datetime(2026, 12, 26, 17, 16, 34, tzinfo=timezone.utc)
+        doc = self._sample_order_doc(
+            created_at=aware_utc,
+            updated_at=aware_utc,
+            history=[{"status": "PLACED", "at": aware_utc}],
+            order_status="PLACED",
+        )
+        payload = _serialize_order(doc).model_dump(mode="json")
+        self.assertEqual(payload["created_at"], "2026-12-26T17:16:34Z")
+        self.assertEqual(payload["status_history"][0]["at"], "2026-12-26T17:16:34Z")
+
+    def test_aware_non_utc_timestamp_converts_to_utc_preserving_instant(self) -> None:
+        ist = timezone(timedelta(hours=5, minutes=30))
+        aware_ist = datetime(2026, 12, 26, 22, 46, 34, tzinfo=ist)
+        normalized = _ensure_utc(aware_ist)
+        self.assertEqual(normalized.tzinfo, timezone.utc)
+        self.assertEqual(normalized, datetime(2026, 12, 26, 17, 16, 34, tzinfo=timezone.utc))
+
+        doc = self._sample_order_doc(
+            created_at=aware_ist,
+            updated_at=aware_ist,
+            history=[{"status": "PLACED", "at": aware_ist}],
+            order_status="PLACED",
+        )
+        payload = _serialize_order(doc).model_dump(mode="json")
+        self.assertEqual(payload["created_at"], "2026-12-26T17:16:34Z")
+        self.assertEqual(payload["status_history"][0]["at"], "2026-12-26T17:16:34Z")
+
+    def test_status_history_sequence_and_optional_timestamps_and_no_mutation(self) -> None:
+        raw_history = [
+            {"status": "PLACED", "at": datetime(2026, 12, 26, 17, 16, 34)},
+            {"status": "ACCEPTED", "at": datetime(2026, 12, 26, 17, 16, 45)},
+            {"status": "PREPARING", "at": datetime(2026, 12, 26, 17, 16, 56)},
+            {"status": "OUT_FOR_DELIVERY", "at": datetime(2026, 12, 26, 17, 17, 6)},
+            {"status": "DELIVERED", "at": datetime(2026, 12, 26, 17, 17, 17)},
+        ]
+        doc = self._sample_order_doc(
+            created_at=datetime(2026, 12, 26, 17, 16, 34),
+            updated_at=datetime(2026, 12, 26, 17, 17, 17),
+            delivered_at=datetime(2026, 12, 26, 17, 17, 17),
+            cancelled_at=None,
+            history=raw_history,
+        )
+
+        payload = _serialize_order(doc).model_dump(mode="json")
+
+        self.assertEqual(
+            [e["status"] for e in payload["status_history"]],
+            ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"],
+        )
+        self.assertEqual(
+            [e["at"] for e in payload["status_history"]],
+            [
+                "2026-12-26T17:16:34Z",
+                "2026-12-26T17:16:45Z",
+                "2026-12-26T17:16:56Z",
+                "2026-12-26T17:17:06Z",
+                "2026-12-26T17:17:17Z",
+            ],
+        )
+        self.assertEqual(payload["delivered_at"], "2026-12-26T17:17:17Z")
+        self.assertIsNone(payload["cancelled_at"])
+        self.assertEqual(payload["order_id"], "ORD-TEST123456")
+        self.assertEqual(payload["restaurant_name"], "Spice Route Kitchen")
+        self.assertEqual(payload["subtotal"], 300)
+        self.assertEqual(payload["delivery_fee"], 35)
+        self.assertEqual(payload["total"], 335)
+        self.assertEqual(payload["eta_minutes"], 30)
+
+        # Verify source doc and nested history dicts were not mutated.
+        self.assertIsNone(doc["created_at"].tzinfo)
+        self.assertIsNone(doc["delivered_at"].tzinfo)
+        for entry in raw_history:
+            self.assertIsNone(entry["at"].tzinfo)
+
+    def test_place_and_read_equivalent_instants_and_cancelled_at(self) -> None:
+        aware_dt = datetime(2026, 12, 26, 17, 16, 34, tzinfo=timezone.utc)
+        naive_dt = datetime(2026, 12, 26, 17, 16, 34)
+        placed_payload = _serialize_order(
+            self._sample_order_doc(
+                created_at=aware_dt,
+                updated_at=aware_dt,
+                history=[{"status": "PLACED", "at": aware_dt}],
+                order_status="PLACED",
+            )
+        ).model_dump(mode="json")
+        read_payload = _serialize_order(
+            self._sample_order_doc(
+                created_at=naive_dt,
+                updated_at=naive_dt,
+                history=[{"status": "PLACED", "at": naive_dt}],
+                order_status="PLACED",
+            )
+        ).model_dump(mode="json")
+        self.assertEqual(placed_payload["created_at"], read_payload["created_at"])
+        self.assertEqual(
+            placed_payload["status_history"][0]["at"],
+            read_payload["status_history"][0]["at"],
+        )
+
+        cancelled_payload = _serialize_order(
+            self._sample_order_doc(
+                created_at=naive_dt,
+                updated_at=datetime(2026, 12, 26, 17, 20, 0),
+                cancelled_at=datetime(2026, 12, 26, 17, 20, 0),
+                delivered_at=None,
+                history=[
+                    {"status": "PLACED", "at": naive_dt},
+                    {"status": "CANCELLED", "at": datetime(2026, 12, 26, 17, 20, 0)},
+                ],
+                order_status="CANCELLED",
+            )
+        ).model_dump(mode="json")
+        self.assertEqual(cancelled_payload["cancelled_at"], "2026-12-26T17:20:00Z")
+        self.assertEqual(cancelled_payload["status_history"][1]["at"], "2026-12-26T17:20:00Z")
+        self.assertIsNone(cancelled_payload["delivered_at"])
 
 
 if __name__ == "__main__":

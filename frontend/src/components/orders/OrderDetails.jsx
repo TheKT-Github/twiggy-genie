@@ -1,18 +1,10 @@
 import { Clock, MapPin, RefreshCw, XCircle } from "lucide-react";
-import { formatOrderTimestamp, isOrderCancellable } from "../../utils/foodHelpers";
+import {
+  formatOrderDateTime,
+  formatOrderTimestamp,
+  isOrderCancellable,
+} from "../../utils/foodHelpers";
 import OrderStatusTimeline from "./OrderStatusTimeline";
-
-function formatDateTime(iso) {
-  if (!iso) return "";
-  try {
-    return new Date(iso).toLocaleString([], {
-      dateStyle: "medium",
-      timeStyle: "short",
-    });
-  } catch {
-    return "";
-  }
-}
 
 export default function OrderDetails({
   order,
@@ -32,7 +24,7 @@ export default function OrderDetails({
           <h3>{order.restaurant_name}</h3>
           {order.created_at && (
             <span className="order-created-at">
-              Placed {formatDateTime(order.created_at)}
+              Placed {formatOrderDateTime(order.created_at)}
             </span>
           )}
         </div>
