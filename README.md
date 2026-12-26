@@ -336,6 +336,7 @@ See [docs/EVALUATION.md](docs/EVALUATION.md) for details.
 
 This project was developed with AI-assisted tooling:
 - **Google Antigravity** assisted with implementation, debugging, automated/browser testing, and documentation workflows.
+- **Cursor** assisted with backend development.
 - **ChatGPT** assisted with planning, architecture/security review, debugging guidance, and prompt preparation.
 - **Google Gemini** (`gemini-3.5-flash-lite`) powers the runtime conversational agent.
 - The developer reviewed implementation reports, verified production integration, and made all architectural, deployment, and submission decisions.
